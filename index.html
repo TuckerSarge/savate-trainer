@@ -111,14 +111,14 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <p class="small">各動作の間にある欄にポインターを合わせると、その位置に動作を追加できます。左端の取っ手をドラッグすると順番を変更できます。</p>
 <div class="combo-list" id="comboChips"></div>
 <div class="row" style="margin-top:10px"><button id="clearCombo">すべて削除する</button><button id="saveCombo">名前を付けて保存する</button><button id="deleteCombo">選択中の保存メニューを削除する</button></div>
-<label for="comboRounds">ラウンド数</label>
+<label for="comboRounds">反復回数</label>
 <select id="comboRounds"><option>1</option><option selected>3</option><option>5</option><option>10</option></select>
 </div>
 
 <div id="randomPanel" class="hidden">
-<label for="randomLength">1ラウンドの動作数</label>
+<label for="randomLength">1回あたりの動作数</label>
 <select id="randomLength"><option>4</option><option selected>6</option><option>8</option><option>12</option></select>
-<label for="randomRounds">ラウンド数</label>
+<label for="randomRounds">反復回数</label>
 <select id="randomRounds"><option>1</option><option selected>3</option><option>5</option><option>10</option></select>
 <label class="check"><input type="checkbox" id="allowPunch" checked> 手技を含める</label>
 <label class="check"><input type="checkbox" id="allowKick" checked> 蹴りを含める</label>
@@ -132,6 +132,13 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <div><label for="lengthMode">決め方</label><select id="lengthMode"><option value="count">回数で決める</option><option value="time">制限時間で繰り返す</option></select></div>
 <div><label for="durationSec">制限時間</label><select id="durationSec"><option value="30">30秒</option><option value="60" selected>1分</option><option value="120">2分</option><option value="180">3分</option><option value="300">5分</option></select></div>
 </div>
+<label for="repeatInterval">繰り返し始めるまでの間隔 <span id="repeatIntervalVal"></span></label>
+<input type="range" id="repeatInterval" min="0" max="5" step="0.1" value="0">
+<p class="small">0秒の場合は、設定したインパクト間隔で次の繰り返しが始まります。</p>
+<h3>パンチの判定</h3>
+<label for="punchTiming">タイミング判定</label>
+<select id="punchTiming"><option value="on">判定する</option><option value="off">判定しない（ミット練習）</option></select>
+<p class="small">判定しない場合は、円は出ず、自分のタイミングで打って当たれば次へ進みます。反復回数または制限時間で終了します。</p>
 <h3>構えの向き</h3>
 <div class="row">
 <div><label for="userStance">自分の構え</label><select id="userStance"><option value="orthodox">オーソドックス（左前）</option><option value="southpaw">サウスポー（右前）</option></select></div>
@@ -184,7 +191,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <h2>使用上の注意</h2>
 <p class="small">GitHub Pagesで一度開くと、アプリが端末に保存され、次回からはインターネットに接続していなくても起動できます。周囲に家具や壁のない場所で、Questの境界設定を行ってから使用してください。ダミーは画面上の表示にすぎないため、強く踏み込むと必要以上に前へ進んでしまいます。最初は、円が重なるまでの時間を長くし、ダミーまでの距離を遠くして、判定の具合を確認してください。</p>
 </section>
-<footer>Savate XR Trainer v14 / WebXR immersive-ar / GitHub Pages対応</footer>
+<footer>Savate XR Trainer v15 / WebXR immersive-ar / GitHub Pages対応</footer>
 </main>
 <script>
 'use strict';
@@ -252,10 +259,11 @@ const PRESETS=[
 
 const STORE_KEY='savate-xr-trainer-v1-state';
 const state={
- mode:'single',comboIds:[...PRESETS[0].ids],savedCombos:[],
- settings:{userStance:'orthodox',dummyStance:'orthodox',approach:1.6,rest:0.9,distance:1.1,avatarScale:1,windowMs:225,targetRadius:0.2,voice:true,sound:true,defenseRatio:25}
+ mode:'single',comboIds:PRESETS[0].ids.map(id=>({id,delay:0})),savedCombos:[],
+ settings:{userStance:'orthodox',dummyStance:'orthodox',approach:1.6,rest:0.9,distance:1.1,avatarScale:1,windowMs:225,targetRadius:0.2,voice:true,sound:true,defenseRatio:25,repeatInterval:0,punchTiming:true}
 };
-try{const saved=JSON.parse(localStorage.getItem(STORE_KEY)||'null');if(saved){Object.assign(state.settings,saved.settings||{});state.comboIds=saved.comboIds||state.comboIds;state.savedCombos=saved.savedCombos||[];state.mode=saved.mode||state.mode;}}catch(e){}
+function normalizeSteps(list){return (list||[]).map(x=>typeof x==='string'?{id:x,delay:0}:{id:x.id,delay:+x.delay||0}).filter(x=>x.id);}
+try{const saved=JSON.parse(localStorage.getItem(STORE_KEY)||'null');if(saved){Object.assign(state.settings,saved.settings||{});state.comboIds=normalizeSteps(saved.comboIds&&saved.comboIds.length?saved.comboIds:state.comboIds);state.savedCombos=(saved.savedCombos||[]).map(c=>({name:c.name,ids:normalizeSteps(c.ids)}));state.mode=saved.mode||state.mode;}}catch(e){}
 function persist(){try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}}
 function setStatus(t){$('status').textContent=t;}
 function resolveLimb(action){
@@ -312,7 +320,7 @@ function refreshComboChips(){
    methodSel.hidden=!sel.value.startsWith('defense-vs:');
    sel.onchange=()=>{methodSel.hidden=!sel.value.startsWith('defense-vs:');};
    const add=document.createElement('button');add.textContent='ここに追加する';
-   add.onclick=()=>{state.comboIds.splice(index,0,resolveDefenseValue(sel.value,methodSel));comboInsertIndex=null;refreshComboChips();persist();};
+   add.onclick=()=>{state.comboIds.splice(index,0,{id:resolveDefenseValue(sel.value,methodSel),delay:0});comboInsertIndex=null;refreshComboChips();persist();};
    const cancel=document.createElement('button');cancel.textContent='やめる';
    cancel.onclick=()=>{comboInsertIndex=null;refreshComboChips();};
    picker.append(sel,methodSel,add,cancel);gap.appendChild(picker);
@@ -327,8 +335,8 @@ function refreshComboChips(){
   const empty=document.createElement('p');empty.className='small';empty.textContent='動作が登録されていません。';
   box.appendChild(empty);
  }
- state.comboIds.forEach((id,i)=>{
-  const a=ACTION_MAP.get(id);if(!a)return;
+ state.comboIds.forEach((step,i)=>{
+  const a=ACTION_MAP.get(step.id);if(!a)return;
   box.appendChild(makeGap(i));
   const item=document.createElement('div');item.className='combo-item';item.dataset.index=i;
   const handle=document.createElement('span');handle.className='handle';handle.textContent='⠿';
@@ -336,9 +344,18 @@ function refreshComboChips(){
   const num=document.createElement('span');num.className='num';num.textContent=(i+1)+'.';
   const dot=document.createElement('i');dot.className='dot';dot.style.background=LIMB[resolveLimb(a)].css;
   const name=document.createElement('span');name.className='name';name.textContent=a.symbol+'　'+a.name;
+  const delayBox=document.createElement('span');delayBox.className='delay-box';
+  const minus=document.createElement('button');minus.type='button';minus.textContent='−';
+  minus.setAttribute('aria-label','この手順の前の遅延を0.1秒減らす');
+  const delayVal=document.createElement('span');delayVal.textContent='遅延 '+(step.delay||0).toFixed(1)+'秒';
+  const plus=document.createElement('button');plus.type='button';plus.textContent='＋';
+  plus.setAttribute('aria-label','この手順の前の遅延を0.1秒増やす');
+  minus.onclick=()=>{step.delay=Math.max(0,Math.round(((step.delay||0)-0.1)*10)/10);refreshComboChips();persist();};
+  plus.onclick=()=>{step.delay=Math.min(5,Math.round(((step.delay||0)+0.1)*10)/10);refreshComboChips();persist();};
+  delayBox.append(minus,delayVal,plus);
   const del=document.createElement('button');del.type='button';del.textContent='削除';
   del.onclick=()=>{state.comboIds.splice(i,1);comboInsertIndex=null;refreshComboChips();persist();};
-  item.append(handle,num,dot,name,del);
+  item.append(handle,num,dot,name,delayBox,del);
   handle.addEventListener('pointerdown',e=>{
    e.preventDefault();handle.setPointerCapture(e.pointerId);
    const startY=e.clientY,rowH=item.offsetHeight+12;let target=i;let finished=false;
@@ -393,6 +410,8 @@ function bindDefenseMethodRow(selectId,rowId){
 }
 bindDefenseMethodRow('singleAction','singleDefenseMethodRow');
 bindDefenseMethodRow('comboAction','comboDefenseMethodRow');
+$('punchTiming').value=state.settings.punchTiming===false?'off':'on';
+$('punchTiming').onchange=()=>{state.settings.punchTiming=$('punchTiming').value==='on';persist();};
 refreshPresets();refreshComboChips();
 function setMode(mode){
  state.mode=mode;
@@ -406,20 +425,20 @@ document.querySelectorAll('#modeSeg button').forEach(b=>b.onclick=()=>setMode(b.
 setMode(state.mode);
 $('presetCombo').onchange=e=>{
  const [type,i]=e.target.value.split(':');const src=type==='preset'?PRESETS[+i]:state.savedCombos[+i];
- if(src){state.comboIds=[...src.ids];refreshComboChips();persist();}
+ if(src){state.comboIds=normalizeSteps(JSON.parse(JSON.stringify(src.ids)));refreshComboChips();persist();}
 };
-$('addComboAction').onclick=()=>{state.comboIds.push(effectiveActionId('comboAction','comboDefenseMethod'));refreshComboChips();persist();};
+$('addComboAction').onclick=()=>{state.comboIds.push({id:effectiveActionId('comboAction','comboDefenseMethod'),delay:0});refreshComboChips();persist();};
 $('clearCombo').onclick=()=>{state.comboIds=[];refreshComboChips();persist();};
 $('saveCombo').onclick=()=>{
  if(!state.comboIds.length)return setStatus('保存する動作が登録されていません。');
  const name=prompt('組み合わせの名前を入力してください。','私の組み合わせ');if(!name)return;
- state.savedCombos.push({name,ids:[...state.comboIds]});refreshPresets('saved:'+(state.savedCombos.length-1));persist();setStatus(`「${name}」を保存しました。`);
+ state.savedCombos.push({name,ids:JSON.parse(JSON.stringify(state.comboIds))});refreshPresets('saved:'+(state.savedCombos.length-1));persist();setStatus(`「${name}」を保存しました。`);
 };
 $('deleteCombo').onclick=()=>{
  const [type,i]=$('presetCombo').value.split(':');
  if(type!=='saved')return setStatus('削除できるのは保存したメニューだけです。');
  const removed=state.savedCombos.splice(+i,1)[0];
- refreshPresets('preset:0');state.comboIds=[...PRESETS[0].ids];refreshComboChips();persist();
+ refreshPresets('preset:0');state.comboIds=normalizeSteps(PRESETS[0].ids);refreshComboChips();persist();
  setStatus(`「${removed.name}」を削除しました。`);
 };
 function bindSetting(id,key,fmt,parse=v=>parseFloat(v)){
@@ -429,6 +448,7 @@ function bindSetting(id,key,fmt,parse=v=>parseFloat(v)){
 }
 bindSetting('approach','approach',v=>`${v.toFixed(2)}秒`);
 bindSetting('rest','rest',v=>`${v.toFixed(2)}秒`);
+bindSetting('repeatInterval','repeatInterval',v=>`${v.toFixed(1)}秒`);
 bindSetting('distance','distance',v=>`${v.toFixed(1)}m`);
 bindSetting('avatarScale','avatarScale',v=>`${Math.round(v*100)}%`);
 bindSetting('windowMs','windowMs',v=>`${v}ms`,v=>parseInt(v,10));
@@ -449,7 +469,7 @@ $('importBtn').onclick=()=>$('importFile').click();
 $('importFile').onchange=async e=>{
  const f=e.target.files[0];if(!f)return;
  try{const data=JSON.parse(await f.text());const s=data.state||data;
-  Object.assign(state.settings,s.settings||{});state.comboIds=(s.comboIds||[]).filter(id=>ACTION_MAP.has(id));state.savedCombos=s.savedCombos||[];
+  Object.assign(state.settings,s.settings||{});state.comboIds=normalizeSteps(s.comboIds);state.savedCombos=(s.savedCombos||[]).map(c=>({name:c.name,ids:normalizeSteps(c.ids)}));
   persist();location.reload();
  }catch(err){setStatus('ファイルを読み込めませんでした。');}
 };
@@ -860,9 +880,11 @@ function buildScene(){
    continue;
   }
   if(!item.result){
-   const progress=clamp((now()-item.actionStart)/state.settings.approach,0,1);
-   const radius=lerp(0.46,0.045,progress);
-   items.push({geo:GEO.ring,model:ringMatrix(center,userHead,radius),color:limb.color,alpha:0.96});
+   if(!(training.mitt&&a.kind==='punch')){
+    const progress=clamp((now()-item.actionStart)/state.settings.approach,0,1);
+    const radius=lerp(0.46,0.045,progress);
+    items.push({geo:GEO.ring,model:ringMatrix(center,userHead,radius),color:limb.color,alpha:0.96});
+   }
    items.push({geo:GEO.thinRing,model:ringMatrix(center,userHead,0.075),color:[1,1,1],alpha:0.9});
   }else{
    const ft=clamp((now()-item.resultAt)/0.55,0,1);
@@ -917,31 +939,33 @@ function randomAction(prevId){
  return a.id;
 }
 function buildQueue(){
+ // Each entry: {id, delay, roundStart}. Delay is extra time before this
+ // step's impact, on top of the impact interval.
  const q=[];
  if(state.mode==='single'){
   const id=effectiveActionId('singleAction','singleDefenseMethod'),reps=parseInt($('singleReps').value,10);
-  for(let i=0;i<reps;i++)q.push(id);
+  for(let i=0;i<reps;i++)q.push({id,delay:0,roundStart:i>0});
  }else if(state.mode==='combo'){
   if(!state.comboIds.length)throw new Error('組み合わせに動作を追加してください。');
   const rounds=parseInt($('comboRounds').value,10);
-  for(let r=0;r<rounds;r++)q.push(...state.comboIds);
+  for(let r=0;r<rounds;r++)state.comboIds.forEach((step,i)=>
+   q.push({id:step.id,delay:step.delay||0,roundStart:r>0&&i===0}));
  }else{
   const len=parseInt($('randomLength').value,10),rounds=parseInt($('randomRounds').value,10);let prev=null;
-  for(let r=0;r<rounds;r++)for(let i=0;i<len;i++){const id=randomAction(prev);q.push(id);prev=id;}
+  for(let r=0;r<rounds;r++)for(let i=0;i<len;i++){const id=randomAction(prev);q.push({id,delay:0,roundStart:r>0&&i===0});prev=id;}
  }
  if($('lengthMode').value==='time'){
-  // Repeat the pattern until the time limit, spaced by impact interval.
   const duration=parseInt($('durationSec').value,10);
-  const count=Math.max(1,Math.floor(duration/state.settings.rest)+1);
+  const mitt=state.settings.punchTiming===false;
+  const count=mitt?400:Math.max(1,Math.floor(duration/state.settings.rest)+1);
   const pattern=[...q];q.length=0;let prev=null;
   for(let i=0;i<count;i++){
-   if(state.mode==='random'){const id=randomAction(prev);q.push(id);prev=id;}
-   else q.push(pattern[i%pattern.length]);
+   if(state.mode==='random'){const id=randomAction(prev);q.push({id,delay:0,roundStart:false});prev=id;}
+   else{const base=pattern[i%pattern.length];q.push({id:base.id,delay:base.delay,roundStart:i>0&&i%pattern.length===0});}
   }
  }
  return q;
 }
-function updateScore(){$('score').textContent=`成功 ${training.score} / ${training.total}`;}
 function startTraining(preview){
  ensureAudio();
  let q;try{q=buildQueue();}catch(e){setStatus(e.message);return false;}
@@ -951,8 +975,15 @@ function startTraining(preview){
  training.score=0;training.total=0;training.streak=0;
  // Impact times are spaced by the interval setting; rings for upcoming
  // actions overlap on screen when the approach time is longer.
- const firstHit=t+3+state.settings.approach;
- training.schedule=q.map((id,i)=>({id,seq:i,hitTime:firstHit+i*state.settings.rest}));
+ training.mitt=state.settings.punchTiming===false;
+ training.endTime=$('lengthMode').value==='time'?t+3+parseInt($('durationSec').value,10):0;
+ let hit=t+3+state.settings.approach;
+ training.schedule=q.map((entry,i)=>{
+  if(i>0)hit+=state.settings.rest+(entry.delay||0)+(entry.roundStart?state.settings.repeatInterval||0:0);
+  else hit+=(entry.delay||0);
+  return {id:entry.id,seq:i,hitTime:hit,delay:entry.delay||0,roundStart:!!entry.roundStart};
+ });
+ training.nextAt=t+3;
  updateScore();setStatus(preview?'画面で確認しています。手の動きは自動で再現されます。':'XRでの練習を開始します。構えてください。');
  if('wakeLock' in navigator)navigator.wakeLock.request('screen').catch(()=>{});
  return true;
@@ -974,7 +1005,7 @@ function spawnItem(sched){
   intercept=V.add(userHead,V.add(V.scale(userForward,0.10),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
   displayPoint=intercept;targetWorld=intercept;
  }
- const item={action,seq:sched.seq,hitTime:sched.hitTime,actionStart:sched.hitTime-state.settings.approach,
+ const item={action,seq:sched.seq,hitTime:training.mitt?now()+state.settings.approach:sched.hitTime,actionStart:training.mitt?now():sched.hitTime-state.settings.approach,
   targetWorld,intercept,displayPoint,baselineHead:[...userHead],baselineForward:[...userForward],baselineRight:[...userRight],
   prevHandDist:{left:Infinity,right:Infinity},result:null,resultAt:0,
   labelTex:labelTexs.length?labelTexs[sched.seq%labelTexs.length]:null};
@@ -986,6 +1017,7 @@ function spawnItem(sched){
 function finishItem(item,success,grade,reason){
  if(!item||item.result)return;
  item.result={success,grade,reason};item.resultAt=now();
+ if(training.mitt)training.nextAt=now()+0.2;
  training.total++;if(success){training.score++;training.streak++;}else training.streak=0;
  updateScore();hudTex.key='';
  if(success){beep(880,0.09,0,'sine',0.18);beep(1320,0.13,0.08,'sine',0.16);}
@@ -1005,9 +1037,12 @@ function defenseOk(cur){
   const h=hands[a.side].pos;if(!h)return false;
   const rel=V.sub(h,cur.baselineHead);
   const forward=V.dot(rel,cur.baselineForward),right=V.dot(rel,cur.baselineRight);
-  const sideOk=a.side==='left'?right<0.08:right>-0.08;
-  const yOk=a.level==='body'?(rel[1]>-0.72&&rel[1]<-0.12):(rel[1]>-0.38&&rel[1]<0.22);
-  return sideOk&&yOk&&forward>0.14&&forward<0.68&&V.dist(h,cur.intercept)<0.38;
+  // A block must actually cover the line of the incoming attack: the glove
+  // has to be close to where the attack arrives, on the correct side, and
+  // in front of the body rather than beside or behind it.
+  const sideOk=a.side==='left'?(right>-0.30&&right<0.02):(right<0.30&&right>-0.02);
+  const yOk=a.level==='body'?(rel[1]>-0.60&&rel[1]<-0.20):(rel[1]>-0.24&&rel[1]<0.16);
+  return sideOk&&yOk&&forward>0.06&&forward<0.42&&V.dist(h,cur.intercept)<0.20;
  }
  const d=V.sub(userHead,cur.baselineHead);
  const right=V.dot(d,cur.baselineRight),forward=V.dot(d,cur.baselineForward);
@@ -1029,12 +1064,13 @@ function judgeItem(item,t){
    const inside=dist<=state.settings.targetRadius;
    const crossed=prev>state.settings.targetRadius&&inside;
    if(inside&&handDirectionOk(a,side,h.vel)){
-    if(crossed&&dt<-win)finishItem(item,false,'','早すぎます');
+    if(training.mitt)finishItem(item,true,'○ 成功');
+    else if(crossed&&dt<-win)finishItem(item,false,'','早すぎます');
     else if(dt>=-win&&dt<=win)finishItem(item,true,Math.abs(dt)<=0.085?'○ とても良い':'○ 成功');
    }
    item.prevHandDist[side]=dist;
   }
-  if(!item.result&&dt>win)finishItem(item,false,'',hands[side].pos?'失敗':'手を検出できませんでした');
+  if(!item.result&&!training.mitt&&dt>win)finishItem(item,false,'',hands[side].pos?'失敗':'手を検出できませんでした');
   return;
  }
  if(a.kind==='defense'){
@@ -1061,9 +1097,21 @@ function updateTraining(){
   if(remain>0)return;
   training.phase='running';
  }
- while(training.nextSpawn<training.schedule.length&&
-       training.schedule[training.nextSpawn].hitTime-state.settings.approach<=t){
-  spawnItem(training.schedule[training.nextSpawn]);training.nextSpawn++;
+ if(training.mitt){
+  // Mitt practice: one action at a time, advancing when it is done.
+  const busy=training.items.some(it=>!it.result);
+  if(!busy&&training.nextSpawn<training.schedule.length&&t>=training.nextAt&&
+     !(training.endTime&&t>=training.endTime)){
+   const sched=training.schedule[training.nextSpawn];
+   training.nextAt=t+state.settings.rest+(sched.delay||0)+(sched.roundStart?state.settings.repeatInterval||0:0);
+   spawnItem(sched);training.nextSpawn++;
+  }
+  if(training.endTime&&t>=training.endTime&&!busy)training.nextSpawn=training.schedule.length;
+ }else{
+  while(training.nextSpawn<training.schedule.length&&
+        training.schedule[training.nextSpawn].hitTime-state.settings.approach<=t){
+   spawnItem(training.schedule[training.nextSpawn]);training.nextSpawn++;
+  }
  }
  for(const item of training.items)judgeItem(item,t);
  training.items=training.items.filter(it=>!it.result||t-it.resultAt<0.62);

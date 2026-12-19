@@ -1,5 +1,5 @@
 const APP_PREFIX = 'savate-xr-trainer-';
-const CACHE = APP_PREFIX + 'v14';
+const CACHE = APP_PREFIX + 'v15';
 const ASSETS = [
   './',
   './index.html',
