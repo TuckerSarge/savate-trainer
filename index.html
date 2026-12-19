@@ -77,14 +77,9 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <div id="singlePanel">
 <label for="singleAction">練習する動作</label>
 <select id="singleAction"></select>
-<label for="singleReps">反復回数</label>
-<select id="singleReps"><option>5</option><option selected>10</option><option>20</option><option>30</option></select>
-<h3>防御練習を作る</h3>
-<p class="small">相手の攻撃と、それに対する防御の方法を順に選んでください。選んだ組み合わせが上の「練習する動作」に設定されます。</p>
-<label for="incomingAttack">1. 相手の攻撃</label>
-<select id="incomingAttack"></select>
-<label for="defenseMethod">2. 防御の方法</label>
-<select id="defenseMethod">
+<div id="singleDefenseMethodRow" hidden>
+<label for="singleDefenseMethod">防御の方法</label>
+<select id="singleDefenseMethod">
 <option value="block-left">左手でブロックする</option>
 <option value="block-right">右手でブロックする</option>
 <option value="evade-left">左へ回避する</option>
@@ -93,12 +88,26 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <option value="retreat">後退して回避する</option>
 </select>
 </div>
+<label for="singleReps">反復回数</label>
+<select id="singleReps"><option>5</option><option selected>10</option><option>20</option><option>30</option></select>
+</div>
 
 <div id="comboPanel" class="hidden">
 <label for="presetCombo">用意された組み合わせ／保存した組み合わせ</label>
 <select id="presetCombo"></select>
 <label for="comboAction">末尾に動作を追加する</label>
 <div class="row"><select id="comboAction"></select><button id="addComboAction" class="narrow">追加</button></div>
+<div id="comboDefenseMethodRow" hidden>
+<label for="comboDefenseMethod">防御の方法</label>
+<select id="comboDefenseMethod">
+<option value="block-left">左手でブロックする</option>
+<option value="block-right">右手でブロックする</option>
+<option value="evade-left">左へ回避する</option>
+<option value="evade-right">右へ回避する</option>
+<option value="duck">屈んで回避する</option>
+<option value="retreat">後退して回避する</option>
+</select>
+</div>
 <p class="small">各動作の間にある欄にポインターを合わせると、その位置に動作を追加できます。左端の取っ手をドラッグすると順番を変更できます。</p>
 <div class="combo-list" id="comboChips"></div>
 <div class="row" style="margin-top:10px"><button id="clearCombo">すべて削除する</button><button id="saveCombo">名前を付けて保存する</button><button id="deleteCombo">選択中の保存メニューを削除する</button></div>
@@ -175,7 +184,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <h2>使用上の注意</h2>
 <p class="small">GitHub Pagesで一度開くと、アプリが端末に保存され、次回からはインターネットに接続していなくても起動できます。周囲に家具や壁のない場所で、Questの境界設定を行ってから使用してください。ダミーは画面上の表示にすぎないため、強く踏み込むと必要以上に前へ進んでしまいます。最初は、円が重なるまでの時間を長くし、ダミーまでの距離を遠くして、判定の具合を確認してください。</p>
 </section>
-<footer>Savate XR Trainer v13 / WebXR immersive-ar / GitHub Pages対応</footer>
+<footer>Savate XR Trainer v14 / WebXR immersive-ar / GitHub Pages対応</footer>
 </main>
 <script>
 'use strict';
@@ -264,13 +273,21 @@ function actionLabel(action){
 }
 function fillActionSelect(sel){
  sel.innerHTML='';
- for(const group of ['手技','蹴り','防御・回避']){
+ for(const group of ['手技','蹴り']){
   const og=document.createElement('optgroup');og.label=group;
   for(const a of ACTIONS.filter(x=>x.group===group)){
    const o=document.createElement('option');o.value=a.id;o.textContent=`${a.symbol}｜${a.name}`;og.appendChild(o);
   }
   sel.appendChild(og);
  }
+ // Defense section of the technique list: the opponent's attacks. Choosing
+ // one reveals the defensive-method select below the list.
+ const og=document.createElement('optgroup');og.label='防御・回避';
+ for(const a of ACTIONS.filter(x=>x.group==='手技'||x.group==='蹴り')){
+  const o=document.createElement('option');o.value='defense-vs:'+a.id;
+  o.textContent='DEF｜相手の'+a.name+'に対して防御する';og.appendChild(o);
+ }
+ sel.appendChild(og);
 }
 fillActionSelect($('singleAction'));fillActionSelect($('comboAction'));
 $('singleAction').value='jab-head';$('comboAction').value='cross-head';
@@ -290,11 +307,15 @@ function refreshComboChips(){
    const picker=document.createElement('div');picker.className='insert-picker';
    const sel=document.createElement('select');sel.setAttribute('aria-label','追加する動作');
    fillActionSelect(sel);sel.value=$('comboAction').value;
+   const methodSel=document.createElement('select');methodSel.setAttribute('aria-label','防御の方法');
+   methodSel.innerHTML=document.getElementById('comboDefenseMethod').innerHTML;
+   methodSel.hidden=!sel.value.startsWith('defense-vs:');
+   sel.onchange=()=>{methodSel.hidden=!sel.value.startsWith('defense-vs:');};
    const add=document.createElement('button');add.textContent='ここに追加する';
-   add.onclick=()=>{state.comboIds.splice(index,0,sel.value);comboInsertIndex=null;refreshComboChips();persist();};
+   add.onclick=()=>{state.comboIds.splice(index,0,resolveDefenseValue(sel.value,methodSel));comboInsertIndex=null;refreshComboChips();persist();};
    const cancel=document.createElement('button');cancel.textContent='やめる';
    cancel.onclick=()=>{comboInsertIndex=null;refreshComboChips();};
-   picker.append(sel,add,cancel);gap.appendChild(picker);
+   picker.append(sel,methodSel,add,cancel);gap.appendChild(picker);
   }else{
    const b=document.createElement('button');b.type='button';b.textContent='＋ ここに追加する';
    b.onclick=()=>{comboInsertIndex=index;refreshComboChips();};
@@ -344,8 +365,6 @@ function refreshComboChips(){
  });
  box.appendChild(makeGap(state.comboIds.length));
 }
-// Defense practice is chosen in two stages: the opponent's attack, then
-// the defensive method. The combination becomes a selectable single action.
 function incomingFromAction(a){
  if(a.kind==='punch'){
   const type=a.id.startsWith('jab')?'jab':a.id.startsWith('cross')?'cross':a.id.startsWith('hook')?'hook':'upper';
@@ -353,36 +372,27 @@ function incomingFromAction(a){
  }
  return {type:a.kick,role:a.role,level:a.level};
 }
-function refreshDefenseBuilder(){
- const inc=ACTION_MAP.get($('incomingAttack').value);if(!inc)return;
- const method=$('defenseMethod').value;
+function resolveDefenseValue(value,methodSel){
+ if(!value.startsWith('defense-vs:'))return value;
+ const inc=ACTION_MAP.get(value.slice('defense-vs:'.length));
+ const method=methodSel.value;
  const response=method.startsWith('block')?'block':method;
  const side=method==='block-left'?'left':method==='block-right'?'right':undefined;
  const level=(inc.level==='thigh'||inc.level==='foot')?'body':inc.level;
  const id='custom-defense-'+inc.id+'-'+method;
- const methodName=$('defenseMethod').selectedOptions[0].textContent;
- const action={id,kind:'defense',group:'防御・回避',symbol:'DEF',
-  name:inc.name+'に対して'+methodName,voice:methodName,response,side,level,
-  limbType:response==='block'?'hand':'head',incoming:incomingFromAction(inc)};
- ACTION_MAP.set(id,action);
- const sel=$('singleAction');
- let opt=[...sel.options].find(o=>o.value===id);
- if(!opt){opt=document.createElement('option');sel.appendChild(opt);}
- opt.value=id;opt.textContent='DEF｜'+action.name;sel.value=id;
+ const methodName=methodSel.selectedOptions[0].textContent;
+ ACTION_MAP.set(id,{id,kind:'defense',group:'防御・回避',symbol:'DEF',
+  name:'相手の'+inc.name+'に対して'+methodName,voice:methodName,response,side,level,
+  limbType:response==='block'?'hand':'head',incoming:incomingFromAction(inc)});
+ return id;
 }
-(function initDefenseBuilder(){
- const sel=$('incomingAttack');
- for(const group of ['手技','蹴り']){
-  const og=document.createElement('optgroup');og.label=group;
-  for(const a of ACTIONS.filter(x=>x.group===group)){
-   const o=document.createElement('option');o.value=a.id;o.textContent=a.symbol+'｜'+a.name;og.appendChild(o);
-  }
-  sel.appendChild(og);
- }
- sel.value='jab-head';
- sel.onchange=refreshDefenseBuilder;
- $('defenseMethod').onchange=refreshDefenseBuilder;
-})();
+function effectiveActionId(selectId,methodId){return resolveDefenseValue($(selectId).value,$(methodId));}
+function bindDefenseMethodRow(selectId,rowId){
+ const update=()=>{$(rowId).hidden=!$(selectId).value.startsWith('defense-vs:');};
+ $(selectId).addEventListener('change',update);update();
+}
+bindDefenseMethodRow('singleAction','singleDefenseMethodRow');
+bindDefenseMethodRow('comboAction','comboDefenseMethodRow');
 refreshPresets();refreshComboChips();
 function setMode(mode){
  state.mode=mode;
@@ -398,7 +408,7 @@ $('presetCombo').onchange=e=>{
  const [type,i]=e.target.value.split(':');const src=type==='preset'?PRESETS[+i]:state.savedCombos[+i];
  if(src){state.comboIds=[...src.ids];refreshComboChips();persist();}
 };
-$('addComboAction').onclick=()=>{state.comboIds.push($('comboAction').value);refreshComboChips();persist();};
+$('addComboAction').onclick=()=>{state.comboIds.push(effectiveActionId('comboAction','comboDefenseMethod'));refreshComboChips();persist();};
 $('clearCombo').onclick=()=>{state.comboIds=[];refreshComboChips();persist();};
 $('saveCombo').onclick=()=>{
  if(!state.comboIds.length)return setStatus('保存する動作が登録されていません。');
@@ -909,7 +919,7 @@ function randomAction(prevId){
 function buildQueue(){
  const q=[];
  if(state.mode==='single'){
-  const id=$('singleAction').value,reps=parseInt($('singleReps').value,10);
+  const id=effectiveActionId('singleAction','singleDefenseMethod'),reps=parseInt($('singleReps').value,10);
   for(let i=0;i<reps;i++)q.push(id);
  }else if(state.mode==='combo'){
   if(!state.comboIds.length)throw new Error('組み合わせに動作を追加してください。');
