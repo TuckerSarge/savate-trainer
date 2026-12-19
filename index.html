@@ -62,7 +62,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <button id="installBtn" class="hidden narrow">アプリを追加する</button>
 <span class="score" id="score">成功 0 / 0</span>
 </div>
-<p class="small">XRの使用中は、コントローラーのスティックを押し込むと一時停止と再開ができます。グリップボタンを押すと、ダミーが正面に配置し直されます。手の位置は、コントローラーとハンドトラッキングのどちらでも判定できます。</p>
+<p class="small">XRの使用中は、コントローラーのスティックを押し込むか、YボタンまたはBボタンを押すと一時停止と再開ができます。XボタンまたはAボタンを押すとXRを終了して設定画面に戻ります。グリップボタンを押すと、ダミーが正面に配置し直されます。手の位置は、コントローラーとハンドトラッキングのどちらでも判定できます。</p>
 <div class="status" id="status">練習内容を設定してから開始してください。</div>
 </section>
 
@@ -157,7 +157,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <h2>使用上の注意</h2>
 <p class="small">GitHub Pagesで一度開くと、アプリが端末に保存され、次回からはインターネットに接続していなくても起動できます。周囲に家具や壁のない場所で、Questの境界設定を行ってから使用してください。ダミーは画面上の表示にすぎないため、強く踏み込むと必要以上に前へ進んでしまいます。最初は、円が重なるまでの時間を長くし、ダミーまでの距離を遠くして、判定の具合を確認してください。</p>
 </section>
-<footer>Savate XR Trainer v9 / WebXR immersive-ar / GitHub Pages対応</footer>
+<footer>Savate XR Trainer v11 / WebXR immersive-ar / GitHub Pages対応</footer>
 </main>
 <script>
 'use strict';
@@ -301,7 +301,7 @@ function refreshComboChips(){
   item.append(handle,num,dot,name,del);
   handle.addEventListener('pointerdown',e=>{
    e.preventDefault();handle.setPointerCapture(e.pointerId);
-   const startY=e.clientY,rowH=item.offsetHeight+12;let target=i;
+   const startY=e.clientY,rowH=item.offsetHeight+12;let target=i;let finished=false;
    item.classList.add('dragging');
    const move=ev=>{
     const dy=ev.clientY-startY;
@@ -309,16 +309,17 @@ function refreshComboChips(){
     target=Math.max(0,Math.min(state.comboIds.length-1,i+Math.round(dy/rowH)));
    };
    const up=()=>{
-    handle.removeEventListener('pointermove',move);
-    handle.removeEventListener('pointerup',up);
-    handle.removeEventListener('pointercancel',up);
+    if(finished)return;finished=true;
+    window.removeEventListener('pointermove',move);
+    window.removeEventListener('pointerup',up);
+    window.removeEventListener('pointercancel',up);
     item.classList.remove('dragging');item.style.transform='';
     if(target!==i){const [moved]=state.comboIds.splice(i,1);state.comboIds.splice(target,0,moved);persist();}
     comboInsertIndex=null;refreshComboChips();
    };
-   handle.addEventListener('pointermove',move);
-   handle.addEventListener('pointerup',up);
-   handle.addEventListener('pointercancel',up);
+   window.addEventListener('pointermove',move);
+   window.addEventListener('pointerup',up);
+   window.addEventListener('pointercancel',up);
   });
   box.appendChild(item);
  });
@@ -509,7 +510,7 @@ initTextures();
 function initGLResources(){initProgram();initGeometry();initTextures();}
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();});
 canvas.addEventListener('webglcontextrestored',()=>{initGLResources();});
-function uploadText(t){gl.bindTexture(gl.TEXTURE_2D,t.tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,t.canvas);}
+function uploadText(t){gl.bindTexture(gl.TEXTURE_2D,t.tex);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,t.canvas);gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);}
 function drawItems(items,view,proj){
  gl.uniformMatrix4fv(LOC.view,false,view);gl.uniformMatrix4fv(LOC.proj,false,proj);
  const sorted=[...items].sort((a,b)=>(a.alpha<1?1:0)-(b.alpha<1?1:0));
@@ -546,12 +547,10 @@ function placePreviewAvatar(){if(xrSession)return;userHead=[0,1.6,0];userForward
 placePreviewAvatar();
 function avatarMatrix(){
  const t=now();const bounce=training.active?Math.abs(Math.sin(t*5.2))*0.018:Math.sin(t*2)*0.006;
- let lean=0;
- if(training.phase==='feedback'&&training.current&&training.current.result&&training.current.action.kind!=='defense')lean=training.current.result.success?0.13:-0.03;
- const c=Math.cos(lean),s=Math.sin(lean),sc=state.settings.avatarScale;
+ const sc=state.settings.avatarScale;
  const x=avatar.right;
- const y=V.add(V.scale([0,1,0],c*sc),V.scale(avatar.forward,-s*sc));
- const z=V.add(V.scale(avatar.forward,c),[0,s,0]);
+ const y=[0,sc,0];
+ const z=avatar.forward;
  return M.basis(x,y,z,[avatar.pos[0],floorY+bounce,avatar.pos[2]]);
 }
 function localToWorld(p,mat){return M.point(mat||avatarMatrix(),p);}
@@ -561,16 +560,25 @@ function worldToAvatarLocal(p){
 }
 function sideSign(side){return side==='left'?1:-1;}
 function targetLocal(action){
+ // Targets sit on the body surface, slightly outside it so they stay visible.
+ // Avatar-local +x is the avatar's left, which appears on the user's right.
  const dummyLead=leadSide(state.settings.dummyStance),ls=sideSign(dummyLead);
  if(action.level==='head'){
-  let x=0;
-  if(action.id.startsWith('hook-left'))x=-0.11;else if(action.id.startsWith('hook-right'))x=0.11;
-  if(action.kind==='kick')x=ls*0.05;
-  return [x,1.64,0.15];
+  if(action.id.startsWith('hook-left'))return [-0.125,1.66,0.07];  // avatar's right temple
+  if(action.id.startsWith('hook-right'))return [0.125,1.66,0.07];  // avatar's left temple
+  if(action.id.startsWith('upper-left'))return [-0.045,1.465,0.165]; // chin, avatar's right
+  if(action.id.startsWith('upper-right'))return [0.045,1.465,0.165]; // chin, avatar's left
+  if(action.kind==='kick')return [ls*0.125,1.63,0.07]; // side of the head
+  return [0,1.60,0.20]; // philtrum / nose area for jab and cross
  }
- if(action.level==='body')return [action.kind==='kick'?ls*0.08:0,1.18,0.21];
- if(action.level==='thigh')return [ls*0.17,0.74,0.18];
- return [ls*0.19,0.09,0.34]; // lead foot
+ if(action.level==='body'){
+  if(action.id.startsWith('hook-left'))return [-0.21,1.12,0.10];  // avatar's right ribs
+  if(action.id.startsWith('hook-right'))return [0.21,1.12,0.10];  // avatar's left ribs
+  if(action.kind==='kick')return [ls*0.10,1.16,0.20];
+  return [0,1.20,0.215]; // solar plexus
+ }
+ if(action.level==='thigh')return [ls*0.15,0.72,0.20];
+ return [ls*0.14,0.10,0.36]; // top of the lead foot
 }
 function avatarPose(){
  const stance=state.settings.dummyStance,lead=leadSide(stance),rear=rearSide(stance);
@@ -635,6 +643,9 @@ function addBox(items,mat,localPos,scale,color,alpha=1,rotY=0){
 function addSphere(items,pos,diameter,color,alpha=1){
  items.push({geo:GEO.sphere,model:M.mul(M.translate(pos),M.scale([diameter,diameter,diameter])),color,alpha});
 }
+function addEllipsoid(items,mat,localPos,scale,color,alpha=1){
+ items.push({geo:GEO.sphere,model:M.mul(M.mul(mat,M.translate(localPos)),M.scale(scale)),color,alpha});
+}
 function addSegment(items,a,b,radius,color,alpha=1){items.push({geo:GEO.cylinder,model:segmentMatrix(a,b,radius),color,alpha});}
 function updateLabelTexture(){
  const cur=training.current;let key='none',title='Savate',sub='準備';
@@ -656,7 +667,7 @@ function updateHudTexture(){
  if(training.phase==='countdown'){title=String(Math.max(1,Math.ceil(3-(now()-training.phaseStart))));sub='構えてください';}
  else if(cur){title=`${training.index+1} / ${training.queue.length}`;sub=`成功 ${training.score}・連続 ${training.streak}`;}
  else if(training.phase==='done'){title='終了';sub=`成功 ${training.score} / ${training.total}`;}
- if(training.paused){title='一時停止';sub='スティックを押し込むと再開します';}
+ if(training.paused){title='一時停止';sub='スティックかY／Bボタンで再開、X／Aボタンで設定画面に戻ります';}
  const key=title+'|'+sub;if(hudTex.key===key)return;hudTex.key=key;
  const c=hudTex.ctx;c.clearRect(0,0,768,220);
  c.fillStyle='rgba(5,12,28,0.72)';c.strokeStyle='rgba(125,211,252,0.9)';c.lineWidth=5;
@@ -685,12 +696,18 @@ function buildScene(){
  addBox(items,mat,[0,1.26,-0.01],[0.44,0.64,0.25],torsoColor,1,pose.torsoYaw);
  addBox(items,mat,[0,1.34,0.115],[0.34,0.1,0.025],white,1,pose.torsoYaw);
  addBox(items,mat,[0,0.97,-0.03],[0.4,0.16,0.27],[0.75,0.08,0.14],1,pose.hipYaw);
- addSegment(items,W(pose.neck),W(pose.head),0.055,skin);
- addSphere(items,W(pose.head),0.27,skin);
- addSphere(items,W([pose.head[0],pose.head[1]+0.055,pose.head[2]-0.025]),0.285,[0.08,0.06,0.05]);
- // face hint toward user
- addSphere(items,W([pose.head[0]-0.045,pose.head[1]+0.01,pose.head[2]+0.125]),0.025,[0.05,0.05,0.05]);
- addSphere(items,W([pose.head[0]+0.045,pose.head[1]+0.01,pose.head[2]+0.125]),0.025,[0.05,0.05,0.05]);
+ addSegment(items,W(pose.neck),W([pose.head[0],pose.head[1]-0.10,pose.head[2]]),0.055,skin);
+ // Head: skull taller than wide, jaw and chin below, nose and ears on the surface.
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]+0.02,pose.head[2]-0.01],[0.205,0.26,0.225],skin);
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]-0.115,pose.head[2]+0.035],[0.155,0.14,0.17],skin); // jaw
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]-0.165,pose.head[2]+0.085],[0.085,0.07,0.09],skin); // chin
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]-0.015,pose.head[2]+0.115],[0.045,0.075,0.06],skin); // nose
+ addEllipsoid(items,mat,[pose.head[0]-0.105,pose.head[1]+0.005,pose.head[2]],[0.035,0.07,0.05],skin); // ear
+ addEllipsoid(items,mat,[pose.head[0]+0.105,pose.head[1]+0.005,pose.head[2]],[0.035,0.07,0.05],skin); // ear
+ // Hair over the top and back of the skull, kept off the face.
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]+0.075,pose.head[2]-0.035],[0.215,0.20,0.235],[0.08,0.06,0.05]);
+ addSphere(items,W([pose.head[0]-0.042,pose.head[1]+0.025,pose.head[2]+0.105]),0.024,[0.05,0.05,0.05]);
+ addSphere(items,W([pose.head[0]+0.042,pose.head[1]+0.025,pose.head[2]+0.105]),0.024,[0.05,0.05,0.05]);
  for(const side of ['left','right']){
   const S=side==='left'?'Left':'Right';
   addSegment(items,W(pose['shoulder'+S]),W(pose['elbow'+S]),0.062,shirt);
@@ -818,11 +835,11 @@ function finishAction(success,grade,reason){
  setStatus(success?`${grade||'○ 成功'}｜${cur.action.name}。`:`× ${reason||'失敗'}｜${cur.action.name}。`);
 }
 function handDirectionOk(action,side,vel){
- const speed=V.len(vel);if(speed<0.55)return false;
+ const speed=V.len(vel);if(speed<0.22)return false;
  const toAvatar=V.norm(V.sub(avatar.pos,userHead));
- if(action.id.startsWith('hook'))return Math.abs(V.dot(vel,userRight))>0.38;
- if(action.id.startsWith('upper'))return vel[1]>0.38;
- return V.dot(vel,toAvatar)>0.38; // jab / cross
+ if(action.id.startsWith('hook'))return Math.abs(V.dot(vel,userRight))>0.14;
+ if(action.id.startsWith('upper'))return vel[1]>0.14;
+ return V.dot(vel,toAvatar)>0.14; // jab / cross
 }
 function defenseOk(cur){
  const a=cur.action;
@@ -851,10 +868,11 @@ function judgeCurrent(t){
   const limb=resolveLimb(a),side=limb==='leftHand'?'left':'right',h=hands[side];
   if(h.pos){
    const dist=V.dist(h.pos,cur.targetWorld),prev=cur.prevHandDist[side];
-   const crossed=prev>state.settings.targetRadius&&dist<=state.settings.targetRadius;
-   if(crossed&&handDirectionOk(a,side,h.vel)){
-    if(dt<-win)finishAction(false,'','早すぎます');
-    else if(dt<=win)finishAction(true,Math.abs(dt)<=0.085?'○ とても良い':'○ 成功');
+   const inside=dist<=state.settings.targetRadius;
+   const crossed=prev>state.settings.targetRadius&&inside;
+   if(inside&&handDirectionOk(a,side,h.vel)){
+    if(crossed&&dt<-win)finishAction(false,'','早すぎます');
+    else if(dt>=-win&&dt<=win)finishAction(true,Math.abs(dt)<=0.085?'○ とても良い':'○ 成功');
    }
    cur.prevHandDist[side]=dist;
   }
@@ -941,7 +959,7 @@ function renderMono(){
  requestAnimationFrame(renderMono);
 }
 requestAnimationFrame(renderMono);
-const stickWasPressed={left:false,right:false};
+const stickWasPressed={left:null,right:null};
 function updateXRInput(frame){
  const pose=frame.getViewerPose(xrRefSpace);if(!pose)return null;
  const m=pose.transform.matrix;
@@ -962,10 +980,20 @@ function updateXRInput(frame){
    if(gp)p=[gp.transform.position.x,gp.transform.position.y,gp.transform.position.z];
   }
   if(p){setHand(src.handedness,p);seenHands.add(src.handedness);}
-  if(src.gamepad&&src.gamepad.buttons[3]){
-   const pressed=!!src.gamepad.buttons[3].pressed;
-   if(pressed&&!stickWasPressed[src.handedness])togglePause();
-   stickWasPressed[src.handedness]=pressed;
+  if(src.gamepad){
+   // xr-standard mapping: 3 = thumbstick, 4 = X/A, 5 = Y/B.
+   // Accept several buttons so pause/exit still work if a browser maps
+   // the thumbstick click differently.
+   const btn=i=>!!(src.gamepad.buttons[i]&&src.gamepad.buttons[i].pressed);
+   const pausePressed=btn(3)||btn(5);
+   const exitPressed=btn(4);
+   const prev=stickWasPressed[src.handedness]||{pause:false,exit:false};
+   if(pausePressed&&!prev.pause){
+    if(training.active)togglePause();
+    else if(xrSession)xrSession.end().catch(()=>{});
+   }
+   if(exitPressed&&!prev.exit&&xrSession)xrSession.end().catch(()=>{});
+   stickWasPressed[src.handedness]={pause:pausePressed,exit:exitPressed};
   }
  }
  // A hand that stops being tracked must not keep judging from its last frozen position.
