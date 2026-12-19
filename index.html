@@ -139,6 +139,10 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <label for="punchTiming">タイミング判定</label>
 <select id="punchTiming"><option value="on">判定する</option><option value="off">判定しない（ミット練習）</option></select>
 <p class="small">判定しない場合は、円は出ず、自分のタイミングで打って当たれば次へ進みます。反復回数または制限時間で終了します。</p>
+<h3>防御練習の追尾</h3>
+<label for="defenseTrack">相手の攻撃が頭を追いかけるか</label>
+<select id="defenseTrack"><option value="off">追いかけない（立ち位置へ攻撃する）</option><option value="on">追いかける</option></select>
+<p class="small">単発とランダムではこの設定が全体に適用されます。コンビネーションでは各防御動作ごとに切り替えられます。</p>
 <h3>構えの向き</h3>
 <div class="row">
 <div><label for="userStance">自分の構え</label><select id="userStance"><option value="orthodox">オーソドックス（左前）</option><option value="southpaw">サウスポー（右前）</option></select></div>
@@ -191,7 +195,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <h2>使用上の注意</h2>
 <p class="small">GitHub Pagesで一度開くと、アプリが端末に保存され、次回からはインターネットに接続していなくても起動できます。周囲に家具や壁のない場所で、Questの境界設定を行ってから使用してください。ダミーは画面上の表示にすぎないため、強く踏み込むと必要以上に前へ進んでしまいます。最初は、円が重なるまでの時間を長くし、ダミーまでの距離を遠くして、判定の具合を確認してください。</p>
 </section>
-<footer>Savate XR Trainer v15 / WebXR immersive-ar / GitHub Pages対応</footer>
+<footer>Savate XR Trainer v16 / WebXR immersive-ar / GitHub Pages対応</footer>
 </main>
 <script>
 'use strict';
@@ -260,9 +264,9 @@ const PRESETS=[
 const STORE_KEY='savate-xr-trainer-v1-state';
 const state={
  mode:'single',comboIds:PRESETS[0].ids.map(id=>({id,delay:0})),savedCombos:[],
- settings:{userStance:'orthodox',dummyStance:'orthodox',approach:1.6,rest:0.9,distance:1.1,avatarScale:1,windowMs:225,targetRadius:0.2,voice:true,sound:true,defenseRatio:25,repeatInterval:0,punchTiming:true}
+ settings:{userStance:'orthodox',dummyStance:'orthodox',approach:1.6,rest:0.9,distance:1.1,avatarScale:1,windowMs:225,targetRadius:0.2,voice:true,sound:true,defenseRatio:25,repeatInterval:0,punchTiming:true,defenseTrack:false}
 };
-function normalizeSteps(list){return (list||[]).map(x=>typeof x==='string'?{id:x,delay:0}:{id:x.id,delay:+x.delay||0}).filter(x=>x.id);}
+function normalizeSteps(list){return (list||[]).map(x=>typeof x==='string'?{id:x,delay:0,track:false}:{id:x.id,delay:+x.delay||0,track:!!x.track}).filter(x=>x.id);}
 try{const saved=JSON.parse(localStorage.getItem(STORE_KEY)||'null');if(saved){Object.assign(state.settings,saved.settings||{});state.comboIds=normalizeSteps(saved.comboIds&&saved.comboIds.length?saved.comboIds:state.comboIds);state.savedCombos=(saved.savedCombos||[]).map(c=>({name:c.name,ids:normalizeSteps(c.ids)}));state.mode=saved.mode||state.mode;}}catch(e){}
 function persist(){try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}}
 function setStatus(t){$('status').textContent=t;}
@@ -353,6 +357,13 @@ function refreshComboChips(){
   minus.onclick=()=>{step.delay=Math.max(0,Math.round(((step.delay||0)-0.1)*10)/10);refreshComboChips();persist();};
   plus.onclick=()=>{step.delay=Math.min(5,Math.round(((step.delay||0)+0.1)*10)/10);refreshComboChips();persist();};
   delayBox.append(minus,delayVal,plus);
+  if(a.kind==='defense'){
+   const trackBtn=document.createElement('button');trackBtn.type='button';
+   trackBtn.textContent=step.track?'追尾する':'追尾しない';
+   trackBtn.setAttribute('aria-label','相手の攻撃が頭を追いかけるかを切り替える');
+   trackBtn.onclick=()=>{step.track=!step.track;refreshComboChips();persist();};
+   delayBox.appendChild(trackBtn);
+  }
   const del=document.createElement('button');del.type='button';del.textContent='削除';
   del.onclick=()=>{state.comboIds.splice(i,1);comboInsertIndex=null;refreshComboChips();persist();};
   item.append(handle,num,dot,name,delayBox,del);
@@ -412,6 +423,8 @@ bindDefenseMethodRow('singleAction','singleDefenseMethodRow');
 bindDefenseMethodRow('comboAction','comboDefenseMethodRow');
 $('punchTiming').value=state.settings.punchTiming===false?'off':'on';
 $('punchTiming').onchange=()=>{state.settings.punchTiming=$('punchTiming').value==='on';persist();};
+$('defenseTrack').value=state.settings.defenseTrack?'on':'off';
+$('defenseTrack').onchange=()=>{state.settings.defenseTrack=$('defenseTrack').value==='on';persist();};
 refreshPresets();refreshComboChips();
 function setMode(mode){
  state.mode=mode;
@@ -626,7 +639,7 @@ function drawItems(items,view,proj){
 
 /* ---------- runtime state ---------- */
 let xrSession=null,xrRefSpace=null,xrRefSpaceType=null,xrPendingPlace=false,previewRunning=false,xrMode=null,floorY=0;
-let userHead=[0,1.6,0],userForward=[0,0,-1],userRight=[1,0,0],userBase=[0,0,0];
+let userHead=[0,1.6,0],userForward=[0,0,-1],userRight=[1,0,0],userBase=[0,0,0],standingHeadY=1.6;
 const hands={left:{pos:null,vel:[0,0,0],prev:null,prevT:0,lastSeen:0},right:{pos:null,vel:[0,0,0],prev:null,prevT:0,lastSeen:0}};
 const avatar={pos:[0,0,-1.1],forward:[0,0,1],right:[1,0,0]};
 const training={active:false,preview:false,paused:false,pausedAt:0,queue:[],schedule:[],items:[],nextSpawn:0,phase:'idle',countdownEnd:0,score:0,total:0,streak:0,lastCount:99};
@@ -636,7 +649,7 @@ function placeAvatarFromHead(){
  floorY=(xrSession&&xrRefSpaceType==='local')?userHead[1]-1.62:0;
  avatar.pos=[userHead[0]+f[0]*state.settings.distance,floorY,userHead[2]+f[2]*state.settings.distance];
  avatar.forward=V.scale(f,-1);avatar.right=V.norm(V.cross([0,1,0],avatar.forward));
- userBase=[userHead[0],floorY,userHead[2]];
+ userBase=[userHead[0],floorY,userHead[2]];standingHeadY=userHead[1];
 }
 function placePreviewAvatar(){if(xrSession)return;userHead=[0,1.6,0];userForward=[0,0,-1];userRight=[1,0,0];placeAvatarFromHead();}
 placePreviewAvatar();
@@ -944,15 +957,15 @@ function buildQueue(){
  const q=[];
  if(state.mode==='single'){
   const id=effectiveActionId('singleAction','singleDefenseMethod'),reps=parseInt($('singleReps').value,10);
-  for(let i=0;i<reps;i++)q.push({id,delay:0,roundStart:i>0});
+  for(let i=0;i<reps;i++)q.push({id,delay:0,roundStart:i>0,track:state.settings.defenseTrack});
  }else if(state.mode==='combo'){
   if(!state.comboIds.length)throw new Error('組み合わせに動作を追加してください。');
   const rounds=parseInt($('comboRounds').value,10);
   for(let r=0;r<rounds;r++)state.comboIds.forEach((step,i)=>
-   q.push({id:step.id,delay:step.delay||0,roundStart:r>0&&i===0}));
+   q.push({id:step.id,delay:step.delay||0,roundStart:r>0&&i===0,track:!!step.track}));
  }else{
   const len=parseInt($('randomLength').value,10),rounds=parseInt($('randomRounds').value,10);let prev=null;
-  for(let r=0;r<rounds;r++)for(let i=0;i<len;i++){const id=randomAction(prev);q.push({id,delay:0,roundStart:r>0&&i===0});prev=id;}
+  for(let r=0;r<rounds;r++)for(let i=0;i<len;i++){const id=randomAction(prev);q.push({id,delay:0,roundStart:r>0&&i===0,track:state.settings.defenseTrack});prev=id;}
  }
  if($('lengthMode').value==='time'){
   const duration=parseInt($('durationSec').value,10);
@@ -960,8 +973,8 @@ function buildQueue(){
   const count=mitt?400:Math.max(1,Math.floor(duration/state.settings.rest)+1);
   const pattern=[...q];q.length=0;let prev=null;
   for(let i=0;i<count;i++){
-   if(state.mode==='random'){const id=randomAction(prev);q.push({id,delay:0,roundStart:false});prev=id;}
-   else{const base=pattern[i%pattern.length];q.push({id:base.id,delay:base.delay,roundStart:i>0&&i%pattern.length===0});}
+   if(state.mode==='random'){const id=randomAction(prev);q.push({id,delay:0,roundStart:false,track:state.settings.defenseTrack});prev=id;}
+   else{const base=pattern[i%pattern.length];q.push({id:base.id,delay:base.delay,roundStart:i>0&&i%pattern.length===0,track:base.track});}
   }
  }
  return q;
@@ -981,7 +994,7 @@ function startTraining(preview){
  training.schedule=q.map((entry,i)=>{
   if(i>0)hit+=state.settings.rest+(entry.delay||0)+(entry.roundStart?state.settings.repeatInterval||0:0);
   else hit+=(entry.delay||0);
-  return {id:entry.id,seq:i,hitTime:hit,delay:entry.delay||0,roundStart:!!entry.roundStart};
+  return {id:entry.id,seq:i,hitTime:hit,delay:entry.delay||0,roundStart:!!entry.roundStart,track:!!entry.track};
  });
  training.nextAt=t+3;
  updateScore();setStatus(preview?'画面で確認しています。手の動きは自動で再現されます。':'XRでの練習を開始します。構えてください。');
@@ -1002,11 +1015,14 @@ function spawnItem(sched){
   // head height for head attacks, body height for body attacks.
   const yOffset=action.level==='body'?-0.42:0.02;
   const sideOffset=action.response==='block'?(action.side==='left'?-0.06:0.06):0;
-  intercept=V.add(userHead,V.add(V.scale(userForward,0.10),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
+  // By default the attack is aimed at a static fighting pose at the
+  // standing position, not at wherever the head currently is.
+  const standingHead=[userBase[0],standingHeadY,userBase[2]];
+  intercept=V.add(standingHead,V.add(V.scale(userForward,0.10),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
   displayPoint=intercept;targetWorld=intercept;
  }
  const item={action,seq:sched.seq,hitTime:training.mitt?now()+state.settings.approach:sched.hitTime,actionStart:training.mitt?now():sched.hitTime-state.settings.approach,
-  targetWorld,intercept,displayPoint,baselineHead:[...userHead],baselineForward:[...userForward],baselineRight:[...userRight],
+  targetWorld,intercept,displayPoint,track:!!sched.track,baselineHead:[userBase[0],standingHeadY,userBase[2]],baselineForward:[...userForward],baselineRight:[...userRight],
   prevHandDist:{left:Infinity,right:Infinity},result:null,resultAt:0,
   labelTex:labelTexs.length?labelTexs[sched.seq%labelTexs.length]:null};
  if(item.labelTex)item.labelTex.key='';
@@ -1113,7 +1129,15 @@ function updateTraining(){
    spawnItem(training.schedule[training.nextSpawn]);training.nextSpawn++;
   }
  }
- for(const item of training.items)judgeItem(item,t);
+ for(const item of training.items){
+  if(item.track&&item.action.kind==='defense'&&!item.result){
+   const a=item.action,sideOffset=a.response==='block'?(a.side==='left'?-0.06:0.06):0;
+   const yOffset=a.level==='body'?-0.42:0.02;
+   item.intercept=V.add(userHead,V.add(V.scale(userForward,0.10),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
+   item.displayPoint=item.intercept;item.targetWorld=item.intercept;
+  }
+  judgeItem(item,t);
+ }
  training.items=training.items.filter(it=>!it.result||t-it.resultAt<0.62);
  if(training.phase==='done'){
   // Punch a target to restart, or to return to the settings screen.
@@ -1280,9 +1304,10 @@ function onXRSessionStarted(session){
   for(const cur of training.items){
    if(cur.action.kind==='defense'){
     const a=cur.action,sideOffset=a.response==='block'?(a.side==='left'?-0.06:0.06):0,yOffset=a.level==='body'?-0.42:0.02;
-    cur.intercept=V.add(userHead,V.add(V.scale(userForward,0.10),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
+    const standingHead=[userBase[0],standingHeadY,userBase[2]];
+    cur.intercept=V.add(standingHead,V.add(V.scale(userForward,0.10),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
     cur.displayPoint=cur.intercept;cur.targetWorld=cur.intercept;
-    cur.baselineHead=[...userHead];cur.baselineForward=[...userForward];cur.baselineRight=[...userRight];
+    cur.baselineHead=standingHead;cur.baselineForward=[...userForward];cur.baselineRight=[...userRight];
    }else{
     cur.targetWorld=localToWorld(targetLocal(cur.action));cur.displayPoint=cur.targetWorld;cur.intercept=cur.targetWorld;
     cur.prevHandDist={left:Infinity,right:Infinity};
