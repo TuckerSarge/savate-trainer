@@ -79,6 +79,19 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <select id="singleAction"></select>
 <label for="singleReps">反復回数</label>
 <select id="singleReps"><option>5</option><option selected>10</option><option>20</option><option>30</option></select>
+<h3>防御練習を作る</h3>
+<p class="small">相手の攻撃と、それに対する防御の方法を順に選んでください。選んだ組み合わせが上の「練習する動作」に設定されます。</p>
+<label for="incomingAttack">1. 相手の攻撃</label>
+<select id="incomingAttack"></select>
+<label for="defenseMethod">2. 防御の方法</label>
+<select id="defenseMethod">
+<option value="block-left">左手でブロックする</option>
+<option value="block-right">右手でブロックする</option>
+<option value="evade-left">左へ回避する</option>
+<option value="evade-right">右へ回避する</option>
+<option value="duck">屈んで回避する</option>
+<option value="retreat">後退して回避する</option>
+</select>
 </div>
 
 <div id="comboPanel" class="hidden">
@@ -105,6 +118,11 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <input type="range" id="defenseRatio" min="0" max="60" step="5" value="25">
 </div>
 
+<h3>練習の長さ</h3>
+<div class="row">
+<div><label for="lengthMode">決め方</label><select id="lengthMode"><option value="count">回数で決める</option><option value="time">制限時間で繰り返す</option></select></div>
+<div><label for="durationSec">制限時間</label><select id="durationSec"><option value="30">30秒</option><option value="60" selected>1分</option><option value="120">2分</option><option value="180">3分</option><option value="300">5分</option></select></div>
+</div>
 <h3>構えの向き</h3>
 <div class="row">
 <div><label for="userStance">自分の構え</label><select id="userStance"><option value="orthodox">オーソドックス（左前）</option><option value="southpaw">サウスポー（右前）</option></select></div>
@@ -128,7 +146,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <div class="grid">
 <div>
 <label for="approach">円が攻撃点に重なるまでの時間 <span id="approachVal"></span></label>
-<input type="range" id="approach" min="0.7" max="3" step="0.1" value="1.6">
+<input type="range" id="approach" min="0.3" max="3" step="0.05" value="1.6">
 <label for="rest">インパクト同士の間隔 <span id="restVal"></span></label>
 <input type="range" id="rest" min="0.35" max="2" step="0.05" value="0.9">
 <label for="distance">ダミーまでの距離 <span id="distanceVal"></span></label>
@@ -157,7 +175,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <h2>使用上の注意</h2>
 <p class="small">GitHub Pagesで一度開くと、アプリが端末に保存され、次回からはインターネットに接続していなくても起動できます。周囲に家具や壁のない場所で、Questの境界設定を行ってから使用してください。ダミーは画面上の表示にすぎないため、強く踏み込むと必要以上に前へ進んでしまいます。最初は、円が重なるまでの時間を長くし、ダミーまでの距離を遠くして、判定の具合を確認してください。</p>
 </section>
-<footer>Savate XR Trainer v12 / WebXR immersive-ar / GitHub Pages対応</footer>
+<footer>Savate XR Trainer v13 / WebXR immersive-ar / GitHub Pages対応</footer>
 </main>
 <script>
 'use strict';
@@ -326,6 +344,45 @@ function refreshComboChips(){
  });
  box.appendChild(makeGap(state.comboIds.length));
 }
+// Defense practice is chosen in two stages: the opponent's attack, then
+// the defensive method. The combination becomes a selectable single action.
+function incomingFromAction(a){
+ if(a.kind==='punch'){
+  const type=a.id.startsWith('jab')?'jab':a.id.startsWith('cross')?'cross':a.id.startsWith('hook')?'hook':'upper';
+  return {type,role:a.role,side:a.side,level:a.level};
+ }
+ return {type:a.kick,role:a.role,level:a.level};
+}
+function refreshDefenseBuilder(){
+ const inc=ACTION_MAP.get($('incomingAttack').value);if(!inc)return;
+ const method=$('defenseMethod').value;
+ const response=method.startsWith('block')?'block':method;
+ const side=method==='block-left'?'left':method==='block-right'?'right':undefined;
+ const level=(inc.level==='thigh'||inc.level==='foot')?'body':inc.level;
+ const id='custom-defense-'+inc.id+'-'+method;
+ const methodName=$('defenseMethod').selectedOptions[0].textContent;
+ const action={id,kind:'defense',group:'防御・回避',symbol:'DEF',
+  name:inc.name+'に対して'+methodName,voice:methodName,response,side,level,
+  limbType:response==='block'?'hand':'head',incoming:incomingFromAction(inc)};
+ ACTION_MAP.set(id,action);
+ const sel=$('singleAction');
+ let opt=[...sel.options].find(o=>o.value===id);
+ if(!opt){opt=document.createElement('option');sel.appendChild(opt);}
+ opt.value=id;opt.textContent='DEF｜'+action.name;sel.value=id;
+}
+(function initDefenseBuilder(){
+ const sel=$('incomingAttack');
+ for(const group of ['手技','蹴り']){
+  const og=document.createElement('optgroup');og.label=group;
+  for(const a of ACTIONS.filter(x=>x.group===group)){
+   const o=document.createElement('option');o.value=a.id;o.textContent=a.symbol+'｜'+a.name;og.appendChild(o);
+  }
+  sel.appendChild(og);
+ }
+ sel.value='jab-head';
+ sel.onchange=refreshDefenseBuilder;
+ $('defenseMethod').onchange=refreshDefenseBuilder;
+})();
 refreshPresets();refreshComboChips();
 function setMode(mode){
  state.mode=mode;
@@ -360,7 +417,7 @@ function bindSetting(id,key,fmt,parse=v=>parseFloat(v)){
  const apply=()=>{state.settings[key]=parse(el.value);if(out)out.textContent=fmt(state.settings[key]);persist();placePreviewAvatar();};
  el.value=state.settings[key];if(out)out.textContent=fmt(state.settings[key]);el.addEventListener('input',apply);
 }
-bindSetting('approach','approach',v=>`${v.toFixed(1)}秒`);
+bindSetting('approach','approach',v=>`${v.toFixed(2)}秒`);
 bindSetting('rest','rest',v=>`${v.toFixed(2)}秒`);
 bindSetting('distance','distance',v=>`${v.toFixed(1)}m`);
 bindSetting('avatarScale','avatarScale',v=>`${Math.round(v*100)}%`);
@@ -648,12 +705,29 @@ function avatarPose(){
    const start=[...pose[key]];
    if(strike<0)pose[key]=V.add(start,[0,0.03,strike]);
    else{
-    pose[key]=V.lerp(start,end,strike);
+    // Glove path: direct punches go straight, hooks arc horizontally with
+    // the elbow up near shoulder height, uppercuts dip then rise with the
+    // elbow kept close to the hip.
+    const ctrl=V.lerp(start,end,0.5);
+    if(inc.type==='hook')ctrl[0]+=sideSign(side)*0.30;
+    else if(inc.type==='upper')ctrl[1]-=0.22;
+    const u=strike;
+    pose[key]=V.add(V.add(V.scale(start,(1-u)*(1-u)),V.scale(ctrl,2*u*(1-u))),V.scale(end,u*u));
     const shoulder=pose[side==='left'?'shoulderLeft':'shoulderRight'];
-    const bend=inc.type==='hook'?[sideSign(side)*0.24,-0.08,0.05]:[sideSign(side)*0.08,-0.2,0];
-    pose[elbow]=V.lerp(pose[elbow],V.add(V.lerp(shoulder,pose[key],.5),bend),strike);
+    let elbowTarget;
+    if(inc.type==='hook')elbowTarget=[pose[key][0]+sideSign(side)*0.26,Math.max(pose[key][1]-0.02,1.38),pose[key][2]-0.10];
+    else if(inc.type==='upper')elbowTarget=[pose[side==='left'?'hipLeft':'hipRight'][0],1.02,pose[key][2]-0.18];
+    else elbowTarget=V.add(V.lerp(shoulder,pose[key],.5),[sideSign(side)*0.04,-0.14,0]);
+    pose[elbow]=V.lerp(pose[elbow],elbowTarget,strike);
+    // Step in with the lead foot so the punch reaches without leaning;
+    // the rear foot follows and keeps the stance length.
+    const step=strike*0.22;
+    pose.footLeft[2]+=step*(lead==='left'?1:0.45);
+    pose.footRight[2]+=step*(lead==='right'?1:0.45);
+    pose.kneeLeft[2]+=step*0.7;pose.kneeRight[2]+=step*0.7;
+    pose.hip[2]+=step*0.55;pose.head[2]+=step*0.55;
+    pose.shoulderLeft[2]+=step*0.55;pose.shoulderRight[2]+=step*0.55;
    }
-   pose.head[2]+=clamp(strike,0,1)*0.05;
   }
  }
  return pose;
@@ -688,7 +762,7 @@ function updateHudTexture(){
  let title='Savate XR Trainer',sub='設定をして開始してください';
  if(training.phase==='countdown'){title=String(Math.max(1,Math.ceil(training.countdownEnd-now())));sub='構えてください';}
  else if(training.active){title=`${Math.min(training.total+1,training.queue.length)} / ${training.queue.length}`;sub=`成功 ${training.score}・連続 ${training.streak}`;}
- else if(training.phase==='done'){title='終了';sub=`成功 ${training.score} / ${training.total}`;}
+ else if(training.phase==='done'){title='終了';sub=`成功 ${training.score} / ${training.total}　パンチで選んでください`;}
  if(training.paused){title='一時停止';sub='スティックかY／Bボタンで再開、X／Aボタンで設定画面に戻ります';}
  const key=title+'|'+sub;if(hudTex.key===key)return;hudTex.key=key;
  const c=hudTex.ctx;c.clearRect(0,0,768,220);
@@ -711,6 +785,28 @@ function buildScene(){
   items.push({geo:GEO.disc,model:M.basis([0.2,0,0],[0,0,0.34],[0,1,0],[p[0],floorY+0.016,p[2]]),color:LIMB[footLimb(side)].color,alpha:0.62});
  }
  const W=p=>M.point(mat,p);
+ if(training.phase==='done'){
+  endMenuTargets().forEach((target,i)=>{
+   const color=target.id==='restart'?[0.29,0.87,0.5]:[0.22,0.74,0.97];
+   items.push({geo:GEO.ring,model:ringMatrix(target.pos,userHead,0.17),color,alpha:0.95});
+   addSphere(items,target.pos,0.06,color,1);
+   const tex=labelTexs[i%labelTexs.length];
+   if(tex&&tex.key!=='menu-'+target.id){
+    tex.key='menu-'+target.id;const c=tex.ctx;c.clearRect(0,0,640,190);
+    c.fillStyle='rgba(5,12,28,0.85)';c.strokeStyle=target.id==='restart'?'#4ade80':'#38bdf8';c.lineWidth=7;
+    c.beginPath();c.roundRect(8,8,624,174,34);c.fill();c.stroke();
+    c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';
+    c.font='800 54px system-ui,sans-serif';c.fillText(target.label,320,95,580);
+    uploadText(tex);
+   }
+   if(tex)items.push({geo:GEO.quad,model:billboardMatrix(V.add(target.pos,[0,0.30,0]),userHead,0.72,0.214),color:[1,1,1],alpha:0.96,tex:tex.tex});
+  });
+  for(const side of ['left','right'])if(hands[side].pos)addSphere(items,hands[side].pos,0.11,LIMB[handLimb(side)].color,0.9);
+  updateHudTexture();
+  const hudPos2=[avatar.pos[0],floorY+2.12*state.settings.avatarScale,avatar.pos[2]];
+  items.push({geo:GEO.quad,model:billboardMatrix(hudPos2,userHead,0.86,0.246),color:[1,1,1],alpha:0.94,tex:hudTex.tex});
+  return items;
+ }
  const skin=[0.92,0.68,0.52],shirt=[0.08,0.28,0.58],pants=[0.08,0.1,0.16],white=[0.95,0.97,1];
  let torsoColor=shirt;
  const lastResult=[...training.items].reverse().find(it=>it.result&&it.action.kind!=='defense'&&now()-it.resultAt<0.55);
@@ -743,26 +839,6 @@ function buildScene(){
  }
  // tracked / simulated hands
  for(const side of ['left','right'])if(hands[side].pos)addSphere(items,hands[side].pos,0.11,LIMB[handLimb(side)].color,0.9);
- // Transparent avatar at the user's standing position during defense
- // practice, the same size as the opponent, facing the opponent. Incoming
- // attacks are aimed at its surface.
- if(training.active&&training.queue.some(id=>ACTION_MAP.get(id).kind==='defense')){
-  const fwd=V.norm([avatar.pos[0]-userBase[0],0,avatar.pos[2]-userBase[2]]);
-  const right=V.norm(V.cross([0,1,0],fwd));
-  const umat=M.basis(right,[0,state.settings.avatarScale,0],fwd,[userBase[0],floorY,userBase[2]]);
-  const ghost=[0.45,0.85,1],ga=0.16;
-  const UW=q=>M.point(umat,q);
-  addBox(items,umat,[0,1.19,-0.01],[0.42,0.54,0.24],ghost,ga);
-  addEllipsoid(items,umat,[0,1.64,0.02],[0.155,0.20,0.19],ghost,ga);
-  addEllipsoid(items,umat,[0,1.55,0.05],[0.125,0.11,0.14],ghost,ga);
-  for(const side of ['left','right']){
-   const sx=side==='left'?-1:1;
-   addSegment(items,UW([sx*0.20,1.45,0]),UW([sx*0.24,1.16,0.08]),0.055,ghost,ga);
-   addSegment(items,UW([sx*0.24,1.16,0.08]),UW([sx*0.14,1.56,0.26]),0.045,ghost,ga);
-   addSegment(items,UW([sx*0.12,0.96,0]),UW([sx*0.15,0.54,0.05]),0.075,ghost,ga);
-   addSegment(items,UW([sx*0.15,0.54,0.05]),UW([sx*0.14,0.06,side===(leadSide(state.settings.userStance))?0.24:-0.22]),0.06,ghost,ga);
-  }
- }
  for(const item of training.items){
   const a=item.action,limb=LIMB[resolveLimb(a)],center=item.displayPoint;
   if(a.kind==='defense'){
@@ -842,6 +918,16 @@ function buildQueue(){
  }else{
   const len=parseInt($('randomLength').value,10),rounds=parseInt($('randomRounds').value,10);let prev=null;
   for(let r=0;r<rounds;r++)for(let i=0;i<len;i++){const id=randomAction(prev);q.push(id);prev=id;}
+ }
+ if($('lengthMode').value==='time'){
+  // Repeat the pattern until the time limit, spaced by impact interval.
+  const duration=parseInt($('durationSec').value,10);
+  const count=Math.max(1,Math.floor(duration/state.settings.rest)+1);
+  const pattern=[...q];q.length=0;let prev=null;
+  for(let i=0;i<count;i++){
+   if(state.mode==='random'){const id=randomAction(prev);q.push(id);prev=id;}
+   else q.push(pattern[i%pattern.length]);
+  }
  }
  return q;
 }
@@ -948,6 +1034,14 @@ function judgeItem(item,t){
   else if(dt>win)finishItem(item,false,'',a.response==='block'?'防御の位置が不足しています':'回避の動きが不足しています');
  }
 }
+function endMenuTargets(){
+ const m=training.menuBase||{base:userBase,forward:userForward,right:userRight,headY:userHead[1]};
+ const center=V.add(m.base,V.scale(m.forward,0.75));
+ return [
+  {id:'restart',label:'もう一度練習する',pos:V.add(center,V.add(V.scale(m.right,-0.38),[0,m.headY-0.15,0]))},
+  {id:'settings',label:'設定画面に戻る',pos:V.add(center,V.add(V.scale(m.right,0.38),[0,m.headY-0.15,0]))}
+ ];
+}
 function updateTraining(){
  if(!training.active||training.paused)return;
  const t=now();
@@ -963,8 +1057,24 @@ function updateTraining(){
  }
  for(const item of training.items)judgeItem(item,t);
  training.items=training.items.filter(it=>!it.result||t-it.resultAt<0.62);
+ if(training.phase==='done'){
+  // Punch a target to restart, or to return to the settings screen.
+  for(const target of endMenuTargets()){
+   for(const side of ['left','right']){
+    const h=hands[side];
+    if(h.pos&&V.dist(h.pos,target.pos)<0.20&&V.len(h.vel)>0.35){
+     if(target.id==='restart')startTraining(training.preview);
+     else if(xrSession)xrSession.end().catch(()=>{});
+     else stopTraining();
+     return;
+    }
+   }
+  }
+  return;
+ }
  if(training.nextSpawn>=training.schedule.length&&training.items.length===0){
-  training.phase='done';training.active=false;hudTex.key='';
+  training.phase='done';hudTex.key='';
+  training.menuBase={base:[...userBase],forward:[...userForward],right:[...userRight],headY:userHead[1]};
   setStatus(`練習が終了しました。成功 ${training.score} / ${training.total} 回です。`);
   beep(660,0.1);beep(880,0.12,0.12);beep(1100,0.18,0.26);
  }
@@ -997,7 +1107,12 @@ function updatePreviewHands(){
   const strike=p<0.55?0:Math.pow((p-0.55)/0.45,1.4);
   if(cur.action.kind==='punch'){
    const side=resolveLimb(cur.action)==='leftHand'?'left':'right';
-   const pos=V.lerp(side==='left'?guardL:guardR,cur.targetWorld,strike);
+   const from=side==='left'?guardL:guardR;
+   const ctrl=V.lerp(from,cur.targetWorld,0.5);
+   if(cur.action.id.startsWith('hook'))ctrl[0]+=(side==='left'?-1:1)*0.28;
+   else if(cur.action.id.startsWith('upper'))ctrl[1]-=0.20;
+   const u=strike;
+   const pos=V.add(V.add(V.scale(from,(1-u)*(1-u)),V.scale(ctrl,2*u*(1-u))),V.scale(cur.targetWorld,u*u));
    if(side==='left')left=pos;else right=pos;
   }else if(cur.action.kind==='defense'&&cur.action.response==='block'){
    const pos=V.lerp(cur.action.side==='left'?guardL:guardR,cur.intercept,strike);
