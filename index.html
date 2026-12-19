@@ -157,7 +157,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <h2>使用上の注意</h2>
 <p class="small">GitHub Pagesで一度開くと、アプリが端末に保存され、次回からはインターネットに接続していなくても起動できます。周囲に家具や壁のない場所で、Questの境界設定を行ってから使用してください。ダミーは画面上の表示にすぎないため、強く踏み込むと必要以上に前へ進んでしまいます。最初は、円が重なるまでの時間を長くし、ダミーまでの距離を遠くして、判定の具合を確認してください。</p>
 </section>
-<footer>Savate XR Trainer v8 / WebXR immersive-ar / GitHub Pages対応</footer>
+<footer>Savate XR Trainer v9 / WebXR immersive-ar / GitHub Pages対応</footer>
 </main>
 <script>
 'use strict';
@@ -981,6 +981,33 @@ function reportXRError(err){
  if(msg===xrLastError)return;xrLastError=msg;console.error(err);
  setStatus('XRの表示中に問題が発生しました。'+msg);
 }
+function onXRFrame(time,frame){
+ const session=frame.session;
+ session.requestAnimationFrame(onXRFrame);
+ const layer=session.renderState.baseLayer;
+ try{
+  if(layer){
+   gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);
+   gl.enable(gl.DEPTH_TEST);
+   gl.clearColor(0,0,0,0);
+   gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  }
+  if(!xrRefSpace)return;
+  const pose=updateXRInput(frame);if(!pose)return;
+  xrFrameCount++;
+  updateTraining();
+  const items=buildScene();
+  for(const view of pose.views){
+   const vp=layer.getViewport(view);gl.viewport(vp.x,vp.y,vp.width,vp.height);
+   drawItems(items,view.transform.inverse.matrix,view.projectionMatrix);
+  }
+ }catch(err){
+  reportXRError(err);
+  try{
+   if(layer){gl.bindFramebuffer(gl.FRAMEBUFFER,layer.framebuffer);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);}
+  }catch(e){}
+ }
+}
 let xrSupport={ar:false,checked:false},xrRequestPending=false;
 function onXRSessionStarted(session){
  xrSession=session;xrRefSpace=null;xrRefSpaceType=null;xrPendingPlace=true;xrFrameCount=0;xrLastError='';xrSessionStartAt=performance.now();
@@ -1002,7 +1029,7 @@ function onXRSessionStarted(session){
  });
  session.addEventListener('end',()=>{
   xrSession=null;xrRefSpace=null;xrRefSpaceType=null;xrMode=null;floorY=0;hands.left.pos=null;hands.right.pos=null;
-  $('enterXR').disabled=false;stopTraining('XRを終了しました。');placePreviewAvatar();requestAnimationFrame(renderMono);
+  $('enterXR').disabled=false;stopTraining(xrLastError?'XRが終了しました。'+xrLastError:'XRを終了しました。');placePreviewAvatar();requestAnimationFrame(renderMono);
  });
   const startLoop=()=>{
   session.requestAnimationFrame(onXRFrame);
