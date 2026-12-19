@@ -88,7 +88,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <div class="row"><select id="comboAction"></select><button id="addComboAction" class="narrow">追加</button></div>
 <p class="small">各動作の間にある欄にポインターを合わせると、その位置に動作を追加できます。左端の取っ手をドラッグすると順番を変更できます。</p>
 <div class="combo-list" id="comboChips"></div>
-<div class="row" style="margin-top:10px"><button id="clearCombo">すべて削除する</button><button id="saveCombo">名前を付けて保存する</button></div>
+<div class="row" style="margin-top:10px"><button id="clearCombo">すべて削除する</button><button id="saveCombo">名前を付けて保存する</button><button id="deleteCombo">選択中の保存メニューを削除する</button></div>
 <label for="comboRounds">ラウンド数</label>
 <select id="comboRounds"><option>1</option><option selected>3</option><option>5</option><option>10</option></select>
 </div>
@@ -129,8 +129,8 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <div>
 <label for="approach">円が攻撃点に重なるまでの時間 <span id="approachVal"></span></label>
 <input type="range" id="approach" min="0.7" max="3" step="0.1" value="1.6">
-<label for="rest">動作と動作の間の休止時間 <span id="restVal"></span></label>
-<input type="range" id="rest" min="0.1" max="2" step="0.1" value="0.45">
+<label for="rest">インパクト同士の間隔 <span id="restVal"></span></label>
+<input type="range" id="rest" min="0.35" max="2" step="0.05" value="0.9">
 <label for="distance">ダミーまでの距離 <span id="distanceVal"></span></label>
 <input type="range" id="distance" min="0.8" max="2" step="0.05" value="1.1">
 <label for="avatarScale">ダミーの大きさ <span id="avatarScaleVal"></span></label>
@@ -157,7 +157,7 @@ footer{color:var(--muted);font-size:13px;line-height:1.7}
 <h2>使用上の注意</h2>
 <p class="small">GitHub Pagesで一度開くと、アプリが端末に保存され、次回からはインターネットに接続していなくても起動できます。周囲に家具や壁のない場所で、Questの境界設定を行ってから使用してください。ダミーは画面上の表示にすぎないため、強く踏み込むと必要以上に前へ進んでしまいます。最初は、円が重なるまでの時間を長くし、ダミーまでの距離を遠くして、判定の具合を確認してください。</p>
 </section>
-<footer>Savate XR Trainer v11 / WebXR immersive-ar / GitHub Pages対応</footer>
+<footer>Savate XR Trainer v12 / WebXR immersive-ar / GitHub Pages対応</footer>
 </main>
 <script>
 'use strict';
@@ -226,7 +226,7 @@ const PRESETS=[
 const STORE_KEY='savate-xr-trainer-v1-state';
 const state={
  mode:'single',comboIds:[...PRESETS[0].ids],savedCombos:[],
- settings:{userStance:'orthodox',dummyStance:'orthodox',approach:1.6,rest:0.45,distance:1.1,avatarScale:1,windowMs:225,targetRadius:0.2,voice:true,sound:true,defenseRatio:25}
+ settings:{userStance:'orthodox',dummyStance:'orthodox',approach:1.6,rest:0.9,distance:1.1,avatarScale:1,windowMs:225,targetRadius:0.2,voice:true,sound:true,defenseRatio:25}
 };
 try{const saved=JSON.parse(localStorage.getItem(STORE_KEY)||'null');if(saved){Object.assign(state.settings,saved.settings||{});state.comboIds=saved.comboIds||state.comboIds;state.savedCombos=saved.savedCombos||[];state.mode=saved.mode||state.mode;}}catch(e){}
 function persist(){try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}}
@@ -256,10 +256,11 @@ function fillActionSelect(sel){
 }
 fillActionSelect($('singleAction'));fillActionSelect($('comboAction'));
 $('singleAction').value='jab-head';$('comboAction').value='cross-head';
-function refreshPresets(){
+function refreshPresets(selectValue){
  const sel=$('presetCombo');sel.innerHTML='';
  PRESETS.forEach((p,i)=>{const o=document.createElement('option');o.value='preset:'+i;o.textContent=p.name;sel.appendChild(o);});
- state.savedCombos.forEach((p,i)=>{const o=document.createElement('option');o.value='saved:'+i;o.textContent='保存した組み合わせ：'+p.name;sel.appendChild(o);});
+ state.savedCombos.forEach((p,i)=>{const o=document.createElement('option');o.value='saved:'+i;o.textContent=p.name;o.style.color='#fbbf24';sel.appendChild(o);});
+ if(selectValue)sel.value=selectValue;
 }
 let comboInsertIndex=null;
 function refreshComboChips(){
@@ -345,7 +346,14 @@ $('clearCombo').onclick=()=>{state.comboIds=[];refreshComboChips();persist();};
 $('saveCombo').onclick=()=>{
  if(!state.comboIds.length)return setStatus('保存する動作が登録されていません。');
  const name=prompt('組み合わせの名前を入力してください。','私の組み合わせ');if(!name)return;
- state.savedCombos.push({name,ids:[...state.comboIds]});refreshPresets();persist();setStatus(`「${name}」を保存しました。`);
+ state.savedCombos.push({name,ids:[...state.comboIds]});refreshPresets('saved:'+(state.savedCombos.length-1));persist();setStatus(`「${name}」を保存しました。`);
+};
+$('deleteCombo').onclick=()=>{
+ const [type,i]=$('presetCombo').value.split(':');
+ if(type!=='saved')return setStatus('削除できるのは保存したメニューだけです。');
+ const removed=state.savedCombos.splice(+i,1)[0];
+ refreshPresets('preset:0');state.comboIds=[...PRESETS[0].ids];refreshComboChips();persist();
+ setStatus(`「${removed.name}」を削除しました。`);
 };
 function bindSetting(id,key,fmt,parse=v=>parseFloat(v)){
  const el=$(id);const out=$(id+'Val');
@@ -440,7 +448,7 @@ void main(){vec4 c=uColor;if(uUseTex>0.5)c*=texture2D(uTex,vUv);
 float n=length(vNormal);float light=n>0.01?0.55+0.45*max(dot(normalize(vNormal),normalize(vec3(0.4,0.8,0.6))),0.0):1.0;
 gl_FragColor=vec4(c.rgb*light,c.a);}`;
 function shader(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(s));return s;}
-let prog=null,LOC=null,GEO=null,labelTex=null,hudTex=null;
+let prog=null,LOC=null,GEO=null,labelTexs=[],hudTex=null;
 function initProgram(){
  prog=gl.createProgram();gl.attachShader(prog,shader(gl.VERTEX_SHADER,VS));gl.attachShader(prog,shader(gl.FRAGMENT_SHADER,FS));gl.linkProgram(prog);gl.useProgram(prog);
  LOC={pos:gl.getAttribLocation(prog,'aPos'),normal:gl.getAttribLocation(prog,'aNormal'),uv:gl.getAttribLocation(prog,'aUv'),
@@ -505,7 +513,7 @@ function makeTextTexture(w,h){
  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
  return {canvas:c,ctx:c.getContext('2d'),tex,key:''};
 }
-function initTextures(){labelTex=makeTextTexture(640,190);hudTex=makeTextTexture(768,220);}
+function initTextures(){labelTexs=Array.from({length:6},()=>makeTextTexture(640,190));hudTex=makeTextTexture(768,220);}
 initTextures();
 function initGLResources(){initProgram();initGeometry();initTextures();}
 canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();});
@@ -534,7 +542,7 @@ let xrSession=null,xrRefSpace=null,xrRefSpaceType=null,xrPendingPlace=false,prev
 let userHead=[0,1.6,0],userForward=[0,0,-1],userRight=[1,0,0],userBase=[0,0,0];
 const hands={left:{pos:null,vel:[0,0,0],prev:null,prevT:0,lastSeen:0},right:{pos:null,vel:[0,0,0],prev:null,prevT:0,lastSeen:0}};
 const avatar={pos:[0,0,-1.1],forward:[0,0,1],right:[1,0,0]};
-const training={active:false,preview:false,paused:false,pausedAt:0,queue:[],index:0,phase:'idle',phaseStart:0,actionStart:0,hitTime:0,current:null,score:0,total:0,streak:0,lastCount:99};
+const training={active:false,preview:false,paused:false,pausedAt:0,queue:[],schedule:[],items:[],nextSpawn:0,phase:'idle',countdownEnd:0,score:0,total:0,streak:0,lastCount:99};
 function placeAvatarFromHead(){
  let f=[userForward[0],0,userForward[2]];if(V.len(f)<.01)f=[0,0,-1];f=V.norm(f);
  // 'local' reference space has its origin near eye level, so estimate the floor from head height.
@@ -564,18 +572,18 @@ function targetLocal(action){
  // Avatar-local +x is the avatar's left, which appears on the user's right.
  const dummyLead=leadSide(state.settings.dummyStance),ls=sideSign(dummyLead);
  if(action.level==='head'){
-  if(action.id.startsWith('hook-left'))return [-0.125,1.66,0.07];  // avatar's right temple
-  if(action.id.startsWith('hook-right'))return [0.125,1.66,0.07];  // avatar's left temple
-  if(action.id.startsWith('upper-left'))return [-0.045,1.465,0.165]; // chin, avatar's right
-  if(action.id.startsWith('upper-right'))return [0.045,1.465,0.165]; // chin, avatar's left
-  if(action.kind==='kick')return [ls*0.125,1.63,0.07]; // side of the head
-  return [0,1.60,0.20]; // philtrum / nose area for jab and cross
+  if(action.id.startsWith('hook-left'))return [-0.09,1.64,0.055];  // avatar's right temple
+  if(action.id.startsWith('hook-right'))return [0.09,1.64,0.055];  // avatar's left temple
+  if(action.id.startsWith('upper-left'))return [-0.035,1.515,0.115]; // chin, avatar's right
+  if(action.id.startsWith('upper-right'))return [0.035,1.515,0.115]; // chin, avatar's left
+  if(action.kind==='kick')return [ls*0.09,1.62,0.055]; // side of the head
+  return [0,1.585,0.135]; // philtrum / nose area for jab and cross
  }
  if(action.level==='body'){
-  if(action.id.startsWith('hook-left'))return [-0.21,1.12,0.10];  // avatar's right ribs
-  if(action.id.startsWith('hook-right'))return [0.21,1.12,0.10];  // avatar's left ribs
+  if(action.id.startsWith('hook-left'))return [-0.20,1.12,0.10];  // avatar's right ribs
+  if(action.id.startsWith('hook-right'))return [0.20,1.12,0.10];  // avatar's left ribs
   if(action.kind==='kick')return [ls*0.10,1.16,0.20];
-  return [0,1.20,0.215]; // solar plexus
+  return [0,1.20,0.20]; // solar plexus
  }
  if(action.level==='thigh')return [ls*0.15,0.72,0.20];
  return [ls*0.14,0.10,0.36]; // top of the lead foot
@@ -592,14 +600,14 @@ function avatarPose(){
  const shX=Math.cos(0.61)*0.24,shZ=Math.sin(0.61)*0.24;
  const hipX=Math.cos(0.44)*0.13,hipZ=Math.sin(0.44)*0.13;
  const pose={
-  head:[sway,1.64,0.05],neck:[0,1.49,0.01],hip:[0,0.97,-0.03],
-  shoulderLeft:[shX,1.47,leadSign*shZ],shoulderRight:[-shX,1.47,-leadSign*shZ],
+  head:[sway,1.625,0.03],neck:[0,1.47,0],hip:[0,0.97,-0.03],
+  shoulderLeft:[shX,1.45,leadSign*shZ],shoulderRight:[-shX,1.45,-leadSign*shZ],
   hipLeft:[hipX,0.96,leadSign*hipZ-0.03],hipRight:[-hipX,0.96,-leadSign*hipZ-0.03],
   torsoYaw:-leadSign*0.61,hipYaw:-leadSign*0.44,leadSign
  };
  // Lead glove high in front of the lead eye; rear glove at the rear cheek.
- pose.gloveLeft=[0.15,lead==='left'?1.56:1.5,lead==='left'?0.34:0.2];
- pose.gloveRight=[-0.15,lead==='right'?1.56:1.5,lead==='right'?0.34:0.2];
+ pose.gloveLeft=[0.14,lead==='left'?1.58:1.54,lead==='left'?0.32:0.18];
+ pose.gloveRight=[-0.14,lead==='right'?1.58:1.54,lead==='right'?0.32:0.18];
  // Elbows stay close to the ribs.
  pose.elbowLeft=[0.24,1.16,lead==='left'?0.14:0.02];
  pose.elbowRight=[-0.24,1.16,lead==='right'?0.14:0.02];
@@ -608,19 +616,33 @@ function avatarPose(){
  pose.footRight=[-0.14,0.06,lead==='right'?0.26:-0.24];
  pose.kneeLeft=[0.16,0.54,lead==='left'?0.16:-0.04];
  pose.kneeRight=[-0.16,0.54,lead==='right'?0.16:-0.04];
- const cur=training.current;
- if(training.active&&cur&&cur.action.kind==='defense'&&(training.phase==='approach'||training.phase==='feedback')){
+ const defItems=training.items.filter(it=>it.action.kind==='defense');
+ const cur=defItems.sort((a,b)=>Math.abs(a.hitTime-now())-Math.abs(b.hitTime-now()))[0];
+ if(training.active&&cur){
   const inc=cur.action.incoming;
-  let p=training.phase==='feedback'?Math.max(0,1-(now()-training.phaseStart)*2.2):clamp((now()-training.actionStart)/state.settings.approach,0,1);
+  let p=cur.result?Math.max(0,1-(now()-cur.resultAt)*2.2):clamp((now()-cur.actionStart)/state.settings.approach,0,1);
   const strike=p<0.28?-0.12*(p/0.28):Math.pow((p-0.28)/0.72,1.35);
-  const endWorld=V.add(cur.intercept,V.scale(avatar.forward,-0.1));
-  const end=worldToAvatarLocal(endWorld);
+  const end=worldToAvatarLocal(cur.intercept);
   const isKick=['fouette','chasse-frontal','chasse-lateral','revers-frontal','revers-lateral','bas'].includes(inc.type);
   if(isKick){
    const side=inc.role==='front'?lead:rear,key=side==='left'?'footLeft':'footRight',knee=side==='left'?'kneeLeft':'kneeRight';
-   const start=[...pose[key]];pose[key]=V.lerp(start,end,clamp(strike,0,1));
-   pose[knee]=V.lerp(pose[knee],V.add(V.lerp(pose[side==='left'?'hipLeft':'hipRight'],pose[key],.5),[0,0.12,0.08]),clamp(strike,0,1));
-   pose.hip[2]+=clamp(strike,0,1)*0.16;pose.head[2]+=clamp(strike,0,1)*0.1;
+   const hip=pose[side==='left'?'hipLeft':'hipRight'],ss=sideSign(side);
+   // Chamber (arme) knee direction follows the kick family:
+   // fouette: thigh abducted, knee pointed at the opponent, hips in profile.
+   // chasse frontal: knee raised in front, extension in a vertical plane.
+   // chasse lateral: knee turned sideways, perpendicular to the opponent.
+   // revers: knee carried diagonally across the front of the body.
+   let chamberKnee,chamberFoot;
+   if(inc.type==='fouette'){chamberKnee=[hip[0]+ss*0.20,end[1]-0.05,0.34];chamberFoot=[chamberKnee[0]+ss*0.05,chamberKnee[1]-0.34,0.10];}
+   else if(inc.type==='chasse-frontal'){chamberKnee=[hip[0]*0.4,end[1]-0.02,0.38];chamberFoot=[chamberKnee[0],chamberKnee[1]-0.36,0.16];}
+   else if(inc.type==='chasse-lateral'){chamberKnee=[hip[0]+ss*0.34,end[1]-0.02,0.10];chamberFoot=[chamberKnee[0]-ss*0.06,chamberKnee[1]-0.36,0.12];}
+   else if(inc.type==='bas'){chamberKnee=[hip[0]+ss*0.06,0.55,0.30];chamberFoot=[chamberKnee[0],0.22,0.06];}
+   else{chamberKnee=[-ss*0.16,end[1]-0.02,0.36];chamberFoot=[chamberKnee[0]-ss*0.10,chamberKnee[1]-0.34,0.10];} // revers
+   const startFoot=[...pose[key]],startKnee=[...pose[knee]];
+   const q=clamp(strike,0,1);
+   if(q<0.45){const u=q/0.45;pose[key]=V.lerp(startFoot,chamberFoot,u);pose[knee]=V.lerp(startKnee,chamberKnee,u);}
+   else{const u=(q-0.45)/0.55;pose[key]=V.lerp(chamberFoot,end,u);pose[knee]=V.lerp(chamberKnee,V.lerp(hip,end,0.52),u);}
+   pose.hip[2]+=q*0.10;pose.head[2]+=q*0.06;
   }else{
    const side=inc.side||(inc.role==='lead'?lead:rear),key=side==='left'?'gloveLeft':'gloveRight',elbow=side==='left'?'elbowLeft':'elbowRight';
    const start=[...pose[key]];
@@ -631,7 +653,7 @@ function avatarPose(){
     const bend=inc.type==='hook'?[sideSign(side)*0.24,-0.08,0.05]:[sideSign(side)*0.08,-0.2,0];
     pose[elbow]=V.lerp(pose[elbow],V.add(V.lerp(shoulder,pose[key],.5),bend),strike);
    }
-   pose.head[2]+=clamp(strike,0,1)*0.08;
+   pose.head[2]+=clamp(strike,0,1)*0.05;
   }
  }
  return pose;
@@ -647,25 +669,25 @@ function addEllipsoid(items,mat,localPos,scale,color,alpha=1){
  items.push({geo:GEO.sphere,model:M.mul(M.mul(mat,M.translate(localPos)),M.scale(scale)),color,alpha});
 }
 function addSegment(items,a,b,radius,color,alpha=1){items.push({geo:GEO.cylinder,model:segmentMatrix(a,b,radius),color,alpha});}
-function updateLabelTexture(){
- const cur=training.current;let key='none',title='Savate',sub='準備';
- if(cur){const a=cur.action;title=actionLabel(a);sub=a.name;key=a.id+resolveLimb(a)+state.settings.userStance;}
- if(training.phase==='feedback'&&cur&&cur.result){title=cur.result.success?(cur.result.grade||'○ 成功'):'× '+(cur.result.reason||'失敗');sub=cur.action.name;key+='fb'+title;}
- if(labelTex.key===key)return;labelTex.key=key;
- const c=labelTex.ctx;c.clearRect(0,0,640,190);
- c.fillStyle='rgba(5,12,28,0.82)';c.strokeStyle=cur?LIMB[resolveLimb(cur.action)].css:'#38bdf8';c.lineWidth=7;
+function updateLabelTexture(item){
+ const tex=item.labelTex;if(!tex)return;
+ const a=item.action;
+ let title=actionLabel(a),sub=a.name,key=item.seq+a.id+resolveLimb(a)+state.settings.userStance;
+ if(item.result){title=item.result.success?(item.result.grade||'○ 成功'):'× '+(item.result.reason||'失敗');key+='fb'+title;}
+ if(tex.key===key)return;tex.key=key;
+ const c=tex.ctx;c.clearRect(0,0,640,190);
+ c.fillStyle='rgba(5,12,28,0.82)';c.strokeStyle=LIMB[resolveLimb(a)].css;c.lineWidth=7;
  c.beginPath();c.roundRect(8,8,624,174,34);c.fill();c.stroke();
- if(cur){c.fillStyle=LIMB[resolveLimb(cur.action)].css;c.beginPath();c.arc(58,72,27,0,Math.PI*2);c.fill();}
+ c.fillStyle=LIMB[resolveLimb(a)].css;c.beginPath();c.arc(58,72,27,0,Math.PI*2);c.fill();
  c.fillStyle='#fff';c.textAlign='center';c.textBaseline='middle';
  c.font='800 58px system-ui,sans-serif';c.fillText(title,340,70,520);
  c.font='600 36px system-ui,sans-serif';c.fillStyle='#dbeafe';c.fillText(sub,340,137,580);
- uploadText(labelTex);
+ uploadText(tex);
 }
 function updateHudTexture(){
  let title='Savate XR Trainer',sub='設定をして開始してください';
- const cur=training.current;
- if(training.phase==='countdown'){title=String(Math.max(1,Math.ceil(3-(now()-training.phaseStart))));sub='構えてください';}
- else if(cur){title=`${training.index+1} / ${training.queue.length}`;sub=`成功 ${training.score}・連続 ${training.streak}`;}
+ if(training.phase==='countdown'){title=String(Math.max(1,Math.ceil(training.countdownEnd-now())));sub='構えてください';}
+ else if(training.active){title=`${Math.min(training.total+1,training.queue.length)} / ${training.queue.length}`;sub=`成功 ${training.score}・連続 ${training.streak}`;}
  else if(training.phase==='done'){title='終了';sub=`成功 ${training.score} / ${training.total}`;}
  if(training.paused){title='一時停止';sub='スティックかY／Bボタンで再開、X／Aボタンで設定画面に戻ります';}
  const key=title+'|'+sub;if(hudTex.key===key)return;hudTex.key=key;
@@ -691,23 +713,23 @@ function buildScene(){
  const W=p=>M.point(mat,p);
  const skin=[0.92,0.68,0.52],shirt=[0.08,0.28,0.58],pants=[0.08,0.1,0.16],white=[0.95,0.97,1];
  let torsoColor=shirt;
- if(training.phase==='feedback'&&training.current&&training.current.result&&training.current.action.kind!=='defense')
-  torsoColor=training.current.result.success?[0.15,0.75,0.35]:[0.75,0.2,0.25];
- addBox(items,mat,[0,1.26,-0.01],[0.44,0.64,0.25],torsoColor,1,pose.torsoYaw);
- addBox(items,mat,[0,1.34,0.115],[0.34,0.1,0.025],white,1,pose.torsoYaw);
+ const lastResult=[...training.items].reverse().find(it=>it.result&&it.action.kind!=='defense'&&now()-it.resultAt<0.55);
+ if(lastResult)torsoColor=lastResult.result.success?[0.15,0.75,0.35]:[0.75,0.2,0.25];
+ addBox(items,mat,[0,1.19,-0.01],[0.42,0.54,0.24],torsoColor,1,pose.torsoYaw);
+ addBox(items,mat,[0,1.30,0.11],[0.32,0.09,0.025],white,1,pose.torsoYaw);
  addBox(items,mat,[0,0.97,-0.03],[0.4,0.16,0.27],[0.75,0.08,0.14],1,pose.hipYaw);
- addSegment(items,W(pose.neck),W([pose.head[0],pose.head[1]-0.10,pose.head[2]]),0.055,skin);
- // Head: skull taller than wide, jaw and chin below, nose and ears on the surface.
- addEllipsoid(items,mat,[pose.head[0],pose.head[1]+0.02,pose.head[2]-0.01],[0.205,0.26,0.225],skin);
- addEllipsoid(items,mat,[pose.head[0],pose.head[1]-0.115,pose.head[2]+0.035],[0.155,0.14,0.17],skin); // jaw
- addEllipsoid(items,mat,[pose.head[0],pose.head[1]-0.165,pose.head[2]+0.085],[0.085,0.07,0.09],skin); // chin
- addEllipsoid(items,mat,[pose.head[0],pose.head[1]-0.015,pose.head[2]+0.115],[0.045,0.075,0.06],skin); // nose
- addEllipsoid(items,mat,[pose.head[0]-0.105,pose.head[1]+0.005,pose.head[2]],[0.035,0.07,0.05],skin); // ear
- addEllipsoid(items,mat,[pose.head[0]+0.105,pose.head[1]+0.005,pose.head[2]],[0.035,0.07,0.05],skin); // ear
- // Hair over the top and back of the skull, kept off the face.
- addEllipsoid(items,mat,[pose.head[0],pose.head[1]+0.075,pose.head[2]-0.035],[0.215,0.20,0.235],[0.08,0.06,0.05]);
- addSphere(items,W([pose.head[0]-0.042,pose.head[1]+0.025,pose.head[2]+0.105]),0.024,[0.05,0.05,0.05]);
- addSphere(items,W([pose.head[0]+0.042,pose.head[1]+0.025,pose.head[2]+0.105]),0.024,[0.05,0.05,0.05]);
+ addSegment(items,W(pose.neck),W([pose.head[0],pose.head[1]-0.09,pose.head[2]]),0.05,skin);
+ // Adult head proportions: about 23cm chin to crown, 15cm wide, 19cm deep.
+ // Crown is near 1.74m and the chin near 1.51m, clear of the shoulders.
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]+0.015,pose.head[2]-0.01],[0.155,0.20,0.19],skin);
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]-0.075,pose.head[2]+0.02],[0.125,0.11,0.14],skin); // jaw
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]-0.115,pose.head[2]+0.055],[0.07,0.055,0.07],skin); // chin
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]-0.02,pose.head[2]+0.09],[0.035,0.06,0.05],skin); // nose
+ addEllipsoid(items,mat,[pose.head[0]-0.08,pose.head[1],pose.head[2]],[0.028,0.055,0.04],skin); // ear
+ addEllipsoid(items,mat,[pose.head[0]+0.08,pose.head[1],pose.head[2]],[0.028,0.055,0.04],skin); // ear
+ addEllipsoid(items,mat,[pose.head[0],pose.head[1]+0.055,pose.head[2]-0.03],[0.16,0.15,0.195],[0.08,0.06,0.05]); // hair
+ addSphere(items,W([pose.head[0]-0.033,pose.head[1]+0.015,pose.head[2]+0.082]),0.02,[0.05,0.05,0.05]);
+ addSphere(items,W([pose.head[0]+0.033,pose.head[1]+0.015,pose.head[2]+0.082]),0.02,[0.05,0.05,0.05]);
  for(const side of ['left','right']){
   const S=side==='left'?'Left':'Right';
   addSegment(items,W(pose['shoulder'+S]),W(pose['elbow'+S]),0.062,shirt);
@@ -721,23 +743,52 @@ function buildScene(){
  }
  // tracked / simulated hands
  for(const side of ['left','right'])if(hands[side].pos)addSphere(items,hands[side].pos,0.11,LIMB[handLimb(side)].color,0.9);
- const cur=training.current;
- if(training.active&&cur&&(training.phase==='approach'||training.phase==='feedback')){
-  const a=cur.action,limb=LIMB[resolveLimb(a)],center=cur.displayPoint;
-  const progress=clamp((now()-training.actionStart)/state.settings.approach,0,1);
-  if(training.phase==='approach'){
+ // Transparent avatar at the user's standing position during defense
+ // practice, the same size as the opponent, facing the opponent. Incoming
+ // attacks are aimed at its surface.
+ if(training.active&&training.queue.some(id=>ACTION_MAP.get(id).kind==='defense')){
+  const fwd=V.norm([avatar.pos[0]-userBase[0],0,avatar.pos[2]-userBase[2]]);
+  const right=V.norm(V.cross([0,1,0],fwd));
+  const umat=M.basis(right,[0,state.settings.avatarScale,0],fwd,[userBase[0],floorY,userBase[2]]);
+  const ghost=[0.45,0.85,1],ga=0.16;
+  const UW=q=>M.point(umat,q);
+  addBox(items,umat,[0,1.19,-0.01],[0.42,0.54,0.24],ghost,ga);
+  addEllipsoid(items,umat,[0,1.64,0.02],[0.155,0.20,0.19],ghost,ga);
+  addEllipsoid(items,umat,[0,1.55,0.05],[0.125,0.11,0.14],ghost,ga);
+  for(const side of ['left','right']){
+   const sx=side==='left'?-1:1;
+   addSegment(items,UW([sx*0.20,1.45,0]),UW([sx*0.24,1.16,0.08]),0.055,ghost,ga);
+   addSegment(items,UW([sx*0.24,1.16,0.08]),UW([sx*0.14,1.56,0.26]),0.045,ghost,ga);
+   addSegment(items,UW([sx*0.12,0.96,0]),UW([sx*0.15,0.54,0.05]),0.075,ghost,ga);
+   addSegment(items,UW([sx*0.15,0.54,0.05]),UW([sx*0.14,0.06,side===(leadSide(state.settings.userStance))?0.24:-0.22]),0.06,ghost,ga);
+  }
+ }
+ for(const item of training.items){
+  const a=item.action,limb=LIMB[resolveLimb(a)],center=item.displayPoint;
+  if(a.kind==='defense'){
+   // No advance cue for defense: no ring, point, or label before impact.
+   if(item.result){
+    const ft=clamp((now()-item.resultAt)/0.55,0,1);
+    items.push({geo:GEO.ring,model:ringMatrix(center,userHead,0.07+ft*0.30),color:item.result.success?[0.29,0.87,0.5]:[0.98,0.3,0.35],alpha:1-ft*0.75});
+   }
+   continue;
+  }
+  if(!item.result){
+   const progress=clamp((now()-item.actionStart)/state.settings.approach,0,1);
    const radius=lerp(0.46,0.045,progress);
    items.push({geo:GEO.ring,model:ringMatrix(center,userHead,radius),color:limb.color,alpha:0.96});
    items.push({geo:GEO.thinRing,model:ringMatrix(center,userHead,0.075),color:[1,1,1],alpha:0.9});
-  }else if(cur.result){
-   const ft=clamp((now()-training.phaseStart)/0.55,0,1);
-   items.push({geo:GEO.ring,model:ringMatrix(center,userHead,0.07+ft*0.34),color:cur.result.success?[0.29,0.87,0.5]:[0.98,0.3,0.35],alpha:1-ft*0.75});
+  }else{
+   const ft=clamp((now()-item.resultAt)/0.55,0,1);
+   items.push({geo:GEO.ring,model:ringMatrix(center,userHead,0.07+ft*0.34),color:item.result.success?[0.29,0.87,0.5]:[0.98,0.3,0.35],alpha:1-ft*0.75});
   }
-  addSphere(items,center,0.055,limb.color,1);
-  addSphere(items,center,0.025,[1,1,1],1);
-  updateLabelTexture();
-  const labelPos=V.add(center,[0,cur.action.level==='foot'?0.34:0.31,0]);
-  items.push({geo:GEO.quad,model:billboardMatrix(labelPos,userHead,0.72,0.214),color:[1,1,1],alpha:0.96,tex:labelTex.tex});
+  addSphere(items,center,0.05,limb.color,1);
+  addSphere(items,center,0.022,[1,1,1],1);
+  updateLabelTexture(item);
+  if(item.labelTex){
+   const labelPos=V.add(center,[0,a.level==='foot'?0.34:0.30,0]);
+   items.push({geo:GEO.quad,model:billboardMatrix(labelPos,userHead,0.72,0.214),color:[1,1,1],alpha:0.96,tex:item.labelTex.tex});
+  }
  }
  updateHudTexture();
  const hudPos=[avatar.pos[0],floorY+2.12*state.settings.avatarScale,avatar.pos[2]];
@@ -798,41 +849,52 @@ function updateScore(){$('score').textContent=`成功 ${training.score} / ${trai
 function startTraining(preview){
  ensureAudio();
  let q;try{q=buildQueue();}catch(e){setStatus(e.message);return false;}
- training.active=true;training.preview=preview;training.paused=false;training.queue=q;training.index=0;
- training.score=0;training.total=0;training.streak=0;training.current=null;training.phase='countdown';training.phaseStart=now();training.lastCount=99;
+ const t=now();
+ training.active=true;training.preview=preview;training.paused=false;training.queue=q;
+ training.items=[];training.nextSpawn=0;training.phase='countdown';training.countdownEnd=t+3;training.lastCount=99;
+ training.score=0;training.total=0;training.streak=0;
+ // Impact times are spaced by the interval setting; rings for upcoming
+ // actions overlap on screen when the approach time is longer.
+ const firstHit=t+3+state.settings.approach;
+ training.schedule=q.map((id,i)=>({id,seq:i,hitTime:firstHit+i*state.settings.rest}));
  updateScore();setStatus(preview?'画面で確認しています。手の動きは自動で再現されます。':'XRでの練習を開始します。構えてください。');
  if('wakeLock' in navigator)navigator.wakeLock.request('screen').catch(()=>{});
  return true;
 }
 function stopTraining(message){
- training.active=false;training.phase='idle';training.current=null;training.paused=false;
+ training.active=false;training.phase='idle';training.items=[];training.schedule=[];training.paused=false;
  if('speechSynthesis' in window)speechSynthesis.cancel();
  setStatus(message||'練習を止めました。');
 }
-function beginAction(){
- const id=training.queue[training.index],action=ACTION_MAP.get(id);
- const t=now();training.phase='approach';training.phaseStart=t;training.actionStart=t;training.hitTime=t+state.settings.approach;
+function spawnItem(sched){
+ const action=ACTION_MAP.get(sched.id);
  const mat=avatarMatrix();
  let targetWorld=localToWorld(targetLocal(action),mat),intercept=targetWorld,displayPoint=targetWorld;
  if(action.kind==='defense'){
-  const sideOffset=action.response==='block'?(action.side==='left'?-0.14:0.14):0;
-  const yOffset=action.level==='body'?-0.42:0;
-  intercept=V.add(userHead,V.add(V.scale(userForward,0.55),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
+  // Aim at the surface of the transparent avatar at the user's position:
+  // head height for head attacks, body height for body attacks.
+  const yOffset=action.level==='body'?-0.42:0.02;
+  const sideOffset=action.response==='block'?(action.side==='left'?-0.06:0.06):0;
+  intercept=V.add(userHead,V.add(V.scale(userForward,0.10),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
   displayPoint=intercept;targetWorld=intercept;
  }
- training.current={action,targetWorld,intercept,displayPoint,baselineHead:[...userHead],baselineForward:[...userForward],baselineRight:[...userRight],
-  prevHandDist:{left:Infinity,right:Infinity},result:null};
- labelTex.key='';hudTex.key='';
- speak(action);beep(660,0.07,0,'sine',0.1);
- setStatus(`${training.index+1}/${training.queue.length} ${actionLabel(action)}｜${action.name}。円が攻撃点に重なる瞬間に動作してください。`);
+ const item={action,seq:sched.seq,hitTime:sched.hitTime,actionStart:sched.hitTime-state.settings.approach,
+  targetWorld,intercept,displayPoint,baselineHead:[...userHead],baselineForward:[...userForward],baselineRight:[...userRight],
+  prevHandDist:{left:Infinity,right:Infinity},result:null,resultAt:0,
+  labelTex:labelTexs.length?labelTexs[sched.seq%labelTexs.length]:null};
+ if(item.labelTex)item.labelTex.key='';
+ training.items.push(item);
+ if(action.kind!=='defense'){speak(action);beep(660,0.07,0,'sine',0.08);}
+ return item;
 }
-function finishAction(success,grade,reason){
- const cur=training.current;if(!cur||cur.result)return;
- cur.result={success,grade,reason};training.total++;if(success){training.score++;training.streak++;}else training.streak=0;
- training.phase='feedback';training.phaseStart=now();updateScore();labelTex.key='';hudTex.key='';
+function finishItem(item,success,grade,reason){
+ if(!item||item.result)return;
+ item.result={success,grade,reason};item.resultAt=now();
+ training.total++;if(success){training.score++;training.streak++;}else training.streak=0;
+ updateScore();hudTex.key='';
  if(success){beep(880,0.09,0,'sine',0.18);beep(1320,0.13,0.08,'sine',0.16);}
  else beep(180,0.22,0,'sawtooth',0.12);
- setStatus(success?`${grade||'○ 成功'}｜${cur.action.name}。`:`× ${reason||'失敗'}｜${cur.action.name}。`);
+ setStatus(success?`${grade||'○ 成功'}｜${item.action.name}。`:`× ${reason||'失敗'}｜${item.action.name}。`);
 }
 function handDirectionOk(action,side,vel){
  const speed=V.len(vel);if(speed<0.22)return false;
@@ -859,61 +921,62 @@ function defenseOk(cur){
  if(a.response==='retreat')return forward<-0.14;
  return false;
 }
-function judgeCurrent(t){
- const cur=training.current;if(!cur||cur.result)return;
- const a=cur.action,win=state.settings.windowMs/1000,dt=t-training.hitTime;
- if(training.preview){if(dt>=0)finishAction(true,'○ 確認用');return;}
- if(a.kind==='kick'){if(dt>=0)finishAction(true,'○ 成功');return;}
+function judgeItem(item,t){
+ if(!item||item.result)return;
+ const a=item.action,win=state.settings.windowMs/1000,dt=t-item.hitTime;
+ if(training.preview){if(dt>=0)finishItem(item,true,'○ 確認用');return;}
+ if(a.kind==='kick'){if(dt>=0)finishItem(item,true,'○ 成功');return;}
  if(a.kind==='punch'){
   const limb=resolveLimb(a),side=limb==='leftHand'?'left':'right',h=hands[side];
   if(h.pos){
-   const dist=V.dist(h.pos,cur.targetWorld),prev=cur.prevHandDist[side];
+   const dist=V.dist(h.pos,item.targetWorld),prev=item.prevHandDist[side];
    const inside=dist<=state.settings.targetRadius;
    const crossed=prev>state.settings.targetRadius&&inside;
    if(inside&&handDirectionOk(a,side,h.vel)){
-    if(crossed&&dt<-win)finishAction(false,'','早すぎます');
-    else if(dt>=-win&&dt<=win)finishAction(true,Math.abs(dt)<=0.085?'○ とても良い':'○ 成功');
+    if(crossed&&dt<-win)finishItem(item,false,'','早すぎます');
+    else if(dt>=-win&&dt<=win)finishItem(item,true,Math.abs(dt)<=0.085?'○ とても良い':'○ 成功');
    }
-   cur.prevHandDist[side]=dist;
+   item.prevHandDist[side]=dist;
   }
-  if(!cur.result&&dt>win)finishAction(false,'',hands[side].pos?'失敗':'手を検出できませんでした');
+  if(!item.result&&dt>win)finishItem(item,false,'',hands[side].pos?'失敗':'手を検出できませんでした');
   return;
  }
  if(a.kind==='defense'){
-  if(dt>=-0.03&&dt<=win&&defenseOk(cur))finishAction(true,Math.abs(dt)<=0.12?'○ とても良い':'○ 成功');
-  else if(dt>win)finishAction(false,'',a.response==='block'?'防御の位置が不足しています':'回避の動きが不足しています');
+  // Judged at the impact moment, when the attacking hand or shoe reaches
+  // the transparent avatar: the defense or evasion must already be in place.
+  if(dt>=-0.03&&dt<=win&&defenseOk(item))finishItem(item,true,Math.abs(dt)<=0.12?'○ とても良い':'○ 成功');
+  else if(dt>win)finishItem(item,false,'',a.response==='block'?'防御の位置が不足しています':'回避の動きが不足しています');
  }
 }
 function updateTraining(){
  if(!training.active||training.paused)return;
  const t=now();
  if(training.phase==='countdown'){
-  const remain=3-(t-training.phaseStart),count=Math.ceil(remain);
+  const remain=training.countdownEnd-t,count=Math.ceil(remain);
   if(count!==training.lastCount&&count>0){training.lastCount=count;beep(count===1?880:550,0.09,0,'sine',0.14);hudTex.key='';}
-  if(remain<=0)beginAction();
-  return;
+  if(remain>0)return;
+  training.phase='running';
  }
- if(training.phase==='approach'){judgeCurrent(t);return;}
- if(training.phase==='feedback'){
-  if(t-training.phaseStart>=0.62){training.phase='rest';training.phaseStart=t;training.current=null;}
-  return;
+ while(training.nextSpawn<training.schedule.length&&
+       training.schedule[training.nextSpawn].hitTime-state.settings.approach<=t){
+  spawnItem(training.schedule[training.nextSpawn]);training.nextSpawn++;
  }
- if(training.phase==='rest'){
-  if(t-training.phaseStart>=state.settings.rest){
-   training.index++;
-   if(training.index>=training.queue.length){
-    training.phase='done';training.active=false;hudTex.key='';
-    setStatus(`練習が終了しました。成功 ${training.score} / ${training.total} 回です。`);
-    beep(660,0.1);beep(880,0.12,0.12);beep(1100,0.18,0.26);
-   }else beginAction();
-  }
+ for(const item of training.items)judgeItem(item,t);
+ training.items=training.items.filter(it=>!it.result||t-it.resultAt<0.62);
+ if(training.nextSpawn>=training.schedule.length&&training.items.length===0){
+  training.phase='done';training.active=false;hudTex.key='';
+  setStatus(`練習が終了しました。成功 ${training.score} / ${training.total} 回です。`);
+  beep(660,0.1);beep(880,0.12,0.12);beep(1100,0.18,0.26);
  }
 }
 function togglePause(){
  if(!training.active)return;
  if(!training.paused){training.paused=true;training.pausedAt=now();if('speechSynthesis' in window)speechSynthesis.cancel();}
  else{
-  const shift=now()-training.pausedAt;training.phaseStart+=shift;training.actionStart+=shift;training.hitTime+=shift;training.paused=false;
+  const shift=now()-training.pausedAt;training.countdownEnd+=shift;
+  for(const sc of training.schedule)sc.hitTime+=shift;
+  for(const it of training.items){it.hitTime+=shift;it.actionStart+=shift;if(it.resultAt)it.resultAt+=shift;}
+  training.paused=false;
  }
  hudTex.key='';setStatus(training.paused?'一時停止しています。':'練習を再開しました。');
 }
@@ -928,9 +991,9 @@ function setHand(side,pos){
 function updatePreviewHands(){
  const guardL=[-0.24,1.38,-0.38],guardR=[0.24,1.38,-0.38];
  let left=guardL,right=guardR;
- const cur=training.current;
- if(training.active&&training.preview&&cur&&training.phase==='approach'){
-  const p=clamp((now()-training.actionStart)/state.settings.approach,0,1);
+ const cur=training.items.find(it=>!it.result);
+ if(training.active&&training.preview&&cur){
+  const p=clamp((now()-cur.actionStart)/state.settings.approach,0,1);
   const strike=p<0.55?0:Math.pow((p-0.55)/0.45,1.4);
   if(cur.action.kind==='punch'){
    const side=resolveLimb(cur.action)==='leftHand'?'left':'right';
@@ -1041,11 +1104,10 @@ function onXRSessionStarted(session){
  xrSession=session;xrRefSpace=null;xrRefSpaceType=null;xrPendingPlace=true;xrFrameCount=0;xrLastError='';xrSessionStartAt=performance.now();
  session.addEventListener('squeezestart',()=>{
   placeAvatarFromHead();
-  const cur=training.current;
-  if(training.active&&cur){
+  for(const cur of training.items){
    if(cur.action.kind==='defense'){
-    const a=cur.action,sideOffset=a.response==='block'?(a.side==='left'?-0.14:0.14):0,yOffset=a.level==='body'?-0.42:0;
-    cur.intercept=V.add(userHead,V.add(V.scale(userForward,0.55),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
+    const a=cur.action,sideOffset=a.response==='block'?(a.side==='left'?-0.06:0.06):0,yOffset=a.level==='body'?-0.42:0.02;
+    cur.intercept=V.add(userHead,V.add(V.scale(userForward,0.10),V.add(V.scale(userRight,sideOffset),[0,yOffset,0])));
     cur.displayPoint=cur.intercept;cur.targetWorld=cur.intercept;
     cur.baselineHead=[...userHead];cur.baselineForward=[...userForward];cur.baselineRight=[...userRight];
    }else{
